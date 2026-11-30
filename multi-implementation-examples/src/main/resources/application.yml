@@ -1,0 +1,31 @@
+server:
+  port: 8090
+
+spring:
+  application:
+    name: multi-implementation-examples
+
+examples:
+  # Пример fallback: порядок, в котором сервис пробует шлюзы,
+  # и имена шлюзов, которые сейчас "недоступны".
+  # Например, [stripe] заставит сервис перейти к paypal.
+  payment:
+    gateway-priority:
+      - stripe
+      - paypal
+      - bank-transfer
+    unavailable-gateways: []
+
+  # Пример supports: тарифы доставки.
+  shipping:
+    home-country: RU
+    domestic-price-per-kg: 50
+    international-price-per-kg: 400
+    freight-price-per-kg: 120
+    freight-threshold-kg: 30
+
+  # Пример conditional: memory или filesystem.
+  # Spring зарегистрирует только одну реализацию DocumentStorage.
+  storage:
+    type: memory
+    directory: ${java.io.tmpdir}/multi-implementation-documents

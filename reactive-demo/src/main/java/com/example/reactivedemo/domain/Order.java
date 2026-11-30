@@ -6,6 +6,10 @@ import org.springframework.data.relational.core.mapping.Table;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
 
 /**
  * <p>Сущность заказа. Таблица {@code reactive_demo.orders}.</p>

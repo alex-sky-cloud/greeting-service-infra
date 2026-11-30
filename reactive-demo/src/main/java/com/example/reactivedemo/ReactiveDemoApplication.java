@@ -1,8 +1,13 @@
 package com.example.reactivedemo;
 
+import com.example.reactivedemo.domain.User;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.data.r2dbc.repository.config.EnableR2dbcRepositories;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
 
 /**
  * <p>Точка входа учебного приложения <strong>reactive-demo</strong>.</p>
