@@ -7,8 +7,8 @@ import java.math.BigDecimal;
 /**
  * Посылка, для которой нужно посчитать доставку.
  *
- * @param weightKg           вес в килограммах, например {@code 2.5}
- * @param destinationCountry код страны назначения ISO 3166, например {@code "RU"} или {@code "DE"}
+ * @param weightKg           вес в килограммах
+ * @param destinationCountry страна назначения, например {@code "DE"}
  */
 public record Parcel(
         @Positive

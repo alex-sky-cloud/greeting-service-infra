@@ -8,7 +8,7 @@ import java.math.BigDecimal;
  * Запрос на оплату заказа.
  *
  * @param orderId номер заказа, например {@code "order-42"}
- * @param amount  сумма к списанию, например {@code 1500.00}
+ * @param amount  сумма платежа
  */
 public record PaymentRequest(
         @NotBlank

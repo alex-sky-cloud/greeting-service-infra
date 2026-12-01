@@ -1,22 +1,21 @@
 package com.example.multiimpl.fallback.controller;
 
+import com.example.multiimpl.fallback.domain.GatewayUnavailableException;
 import com.example.multiimpl.fallback.domain.PaymentRequest;
 import com.example.multiimpl.fallback.domain.PaymentResult;
 import com.example.multiimpl.fallback.service.PaymentService;
 import jakarta.validation.Valid;
-import java.util.List;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * HTTP-вход примера {@code fallback}. Контроллер только принимает запрос и вызывает сервис.
- * О шлюзах и их приоритете он ничего не знает.
+ * Принимает запрос на оплату и передаёт его в сервис.
  */
 @RestController
-@RequestMapping("/api/payments")
 public class PaymentController {
 
     private final PaymentService paymentService;
@@ -29,21 +28,23 @@ public class PaymentController {
     }
 
     /**
-     * Оплачивает заказ.
-     *
      * @param request тело запроса, например {@code {"orderId":"order-42","amount":1500}}
      * @return результат оплаты
      */
-    @PostMapping
+    @PostMapping("/api/payments")
     public PaymentResult pay(@Valid @RequestBody PaymentRequest request) {
         return paymentService.pay(request);
     }
 
     /**
-     * @return порядок, в котором сервис пробует шлюзы
+     * Отвечает статусом 503, если недоступны все шлюзы.
+     *
+     * @param exception исключение сервиса
+     * @return текст ошибки
      */
-    @GetMapping("/gateways")
-    public List<String> gateways() {
-        return paymentService.gatewayNamesByPriority();
+    @ExceptionHandler(GatewayUnavailableException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public String handleUnavailable(GatewayUnavailableException exception) {
+        return exception.getMessage();
     }
 }

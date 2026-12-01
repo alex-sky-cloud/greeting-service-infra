@@ -4,11 +4,10 @@ import java.nio.file.Path;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Настройки хранилища из {@code application.yml}, префикс {@code examples.storage}.
+ * Настройки {@code examples.storage} из {@code application.yml}.
  *
- * @param type      {@code memory} или {@code filesystem}. По этому значению Spring при старте
- *                  решает, какую реализацию {@code DocumentStorage} зарегистрировать.
- * @param directory каталог для реализации {@code filesystem}
+ * @param type      тип хранилища: {@code memory} или {@code filesystem}
+ * @param directory папка для файлового хранилища
  */
 @ConfigurationProperties(prefix = "examples.storage")
 public record StorageProperties(String type, Path directory) {

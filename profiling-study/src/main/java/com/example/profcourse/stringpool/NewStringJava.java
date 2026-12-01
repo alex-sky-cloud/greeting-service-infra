@@ -1,5 +1,8 @@
 package com.example.profcourse.stringpool;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Демонстрация строки {@code String s = new String("java")}.
  * Литерал попадает в пул, оператор {@code new} создаёт второй объект {@code String}.
@@ -22,6 +25,8 @@ public final class NewStringJava {
     }
 
     public static void main(String[] args) throws InterruptedException {
+        
+
         // ldc загружает литерал. new создаёт второй объект и получает литерал в конструктор.
         String s = new String("java");
 

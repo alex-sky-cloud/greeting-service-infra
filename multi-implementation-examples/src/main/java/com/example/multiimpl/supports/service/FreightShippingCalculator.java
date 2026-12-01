@@ -1,49 +1,31 @@
 package com.example.multiimpl.supports.service;
 
-import com.example.multiimpl.supports.config.ShippingProperties;
 import com.example.multiimpl.supports.domain.Parcel;
+import com.example.multiimpl.supports.domain.ShippingQuote;
 import java.math.BigDecimal;
-import org.springframework.stereotype.Component;
 
 /**
- * Грузовая доставка для тяжёлых посылок в любую страну.
- *
- * <p>Калькуляторы по стране не берут тяжёлые посылки, поэтому правила не пересекаются
- * и порядок калькуляторов в списке ни на что не влияет.
+ * Грузовая доставка посылок тяжелее 30 кг в любую страну.
  */
-@Component
 public class FreightShippingCalculator implements ShippingCalculator {
 
-    private final ShippingProperties shippingProperties;
+    private static final BigDecimal HEAVY_PARCEL_KG = new BigDecimal("30");
 
-    /**
-     * @param shippingProperties тарифы и порог веса
-     */
-    public FreightShippingCalculator(ShippingProperties shippingProperties) {
-        this.shippingProperties = shippingProperties;
-    }
+    private static final BigDecimal PRICE_PER_KG = new BigDecimal("120");
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public String name() {
-        return "freight";
-    }
-
-    /**
-     * Берётся за посылку, если её вес больше порога {@code examples.shipping.freight-threshold-kg}.
-     */
-    @Override
     public boolean supports(Parcel parcel) {
-        return shippingProperties.isFreight(parcel.weightKg());
+        return parcel.weightKg().compareTo(HEAVY_PARCEL_KG) > 0;
     }
 
     /**
-     * Цена = вес × тариф грузовой доставки.
+     * Цена = вес × 120.
      */
     @Override
-    public BigDecimal calculate(Parcel parcel) {
-        return parcel.weightKg().multiply(shippingProperties.freightPricePerKg());
+    public ShippingQuote calculate(Parcel parcel) {
+        return new ShippingQuote("freight", parcel.weightKg().multiply(PRICE_PER_KG));
     }
 }

@@ -1,13 +1,12 @@
 package com.example.multiimpl.fallback.domain;
 
 /**
- * Шлюз не может принять платёж прямо сейчас: например, у него сбой сети или плановые работы.
- * Это сигнал сервису перейти к следующему шлюзу.
+ * Шлюз сейчас не принимает платежи.
  */
 public class GatewayUnavailableException extends RuntimeException {
 
     /**
-     * @param gatewayName имя недоступного шлюза
+     * @param gatewayName имя шлюза, например {@code "stripe"}
      */
     public GatewayUnavailableException(String gatewayName) {
         super("Payment gateway is unavailable: " + gatewayName);

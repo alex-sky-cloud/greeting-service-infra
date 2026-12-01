@@ -1,20 +1,17 @@
 package com.example.multiimpl.generics;
 
-import static org.hamcrest.Matchers.containsInAnyOrder;
-import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Контейнер разложил обработчики по спискам по generic-типу события.
+ * Каждое событие получает только свой bean-список обработчиков.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -24,30 +21,22 @@ class OrderControllerTest {
     private MockMvc mockMvc;
 
     /**
-     * На создание заказа сработали только два обработчика {@code OrderCreated}.
-     * Обработчики независимы, поэтому тест не проверяет порядок их вызова.
+     * Создание заказа вызывает два обработчика {@code OrderCreated}.
      */
     @Test
-    void createdEventGoesOnlyToCreatedHandlers() throws Exception {
+    void createdEventGoesToCreatedHandlers() throws Exception {
         mockMvc.perform(post("/api/orders")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"customerEmail": "anna@example.com", "productCode": "BOOK-1", "quantity": 2}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.actions", containsInAnyOrder(
-                        "stock reserved: BOOK-1 x2",
-                        "confirmation sent to anna@example.com")));
+                        .content("{\"customerEmail\":\"anna@example.com\",\"productCode\":\"BOOK-1\",\"quantity\":2}"))
+                .andExpect(content().json("[\"stock reserved: BOOK-1 x2\",\"confirmation sent to anna@example.com\"]"));
     }
 
     /**
-     * На отмену сработал только обработчик {@code OrderCancelled} из {@code @Bean}-метода.
+     * Отмена заказа вызывает один обработчик {@code OrderCancelled}.
      */
     @Test
-    void cancelledEventGoesOnlyToCancelledHandlers() throws Exception {
+    void cancelledEventGoesToCancelledHandlers() throws Exception {
         mockMvc.perform(post("/api/orders/order-7/cancellation").param("reason", "out of stock"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.actions", hasSize(1)))
-                .andExpect(jsonPath("$.actions[0]").value("stock released for order-7 (out of stock)"));
+                .andExpect(content().json("[\"stock released for order-7 (out of stock)\"]"));
     }
 }

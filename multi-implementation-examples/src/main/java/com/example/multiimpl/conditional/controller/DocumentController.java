@@ -8,14 +8,12 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * HTTP-вход примера {@code conditional}. Контроллер не знает, где лежат документы.
+ * Принимает запросы на загрузку и чтение документов и передаёт их в сервис.
  */
 @RestController
-@RequestMapping("/api/documents")
 public class DocumentController {
 
     private final DocumentService documentService;
@@ -28,30 +26,28 @@ public class DocumentController {
     }
 
     /**
-     * Загружает документ.
-     *
-     * @param request тело запроса, например {@code {"fileName":"contract.txt","content":"text"}}
+     * @param request тело запроса, например {@code {"content":"hello"}}
      * @return сохранённый документ
      */
-    @PostMapping
+    @PostMapping("/api/documents")
     public Document upload(@Valid @RequestBody UploadDocumentRequest request) {
-        return documentService.upload(request);
+        return documentService.upload(request.content());
     }
 
     /**
      * @param documentId идентификатор документа
-     * @return документ
+     * @return сохранённый документ
      */
-    @GetMapping("/{documentId}")
+    @GetMapping("/api/documents/{documentId}")
     public Document get(@PathVariable String documentId) {
         return documentService.get(documentId);
     }
 
     /**
-     * @return имя хранилища, которое выбрал контейнер при старте
+     * @return имя хранилища, которое выбрал контейнер
      */
-    @GetMapping("/storage")
-    public String storage() {
+    @GetMapping("/api/documents/storage")
+    public String storageName() {
         return documentService.storageName();
     }
 }

@@ -7,13 +7,12 @@ import jakarta.validation.constraints.Positive;
 /**
  * Запрос на создание заказа.
  *
- * @param customerEmail адрес покупателя
- * @param productCode   код товара
+ * @param customerEmail почта покупателя
+ * @param productCode   код товара, например {@code "BOOK-1"}
  * @param quantity      количество
  */
 public record CreateOrderRequest(
         @Email
-        @NotBlank
         String customerEmail,
 
         @NotBlank

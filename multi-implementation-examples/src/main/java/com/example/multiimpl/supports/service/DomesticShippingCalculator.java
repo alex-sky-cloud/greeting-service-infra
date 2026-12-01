@@ -1,51 +1,31 @@
 package com.example.multiimpl.supports.service;
 
-import com.example.multiimpl.supports.config.ShippingProperties;
 import com.example.multiimpl.supports.domain.Parcel;
-import com.example.multiimpl.supports.domain.ShippingZone;
+import com.example.multiimpl.supports.domain.ShippingQuote;
 import java.math.BigDecimal;
-import org.springframework.stereotype.Component;
 
 /**
- * Доставка внутри страны магазина.
+ * Доставка по России.
  */
-@Component
 public class DomesticShippingCalculator implements ShippingCalculator {
 
-    private final ShippingProperties shippingProperties;
+    private static final String HOME_COUNTRY = "RU";
 
-    /**
-     * @param shippingProperties тарифы и страна магазина
-     */
-    public DomesticShippingCalculator(ShippingProperties shippingProperties) {
-        this.shippingProperties = shippingProperties;
-    }
+    private static final BigDecimal PRICE_PER_KG = new BigDecimal("50");
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public String name() {
-        return "domestic";
-    }
-
-    /**
-     * Берётся за обычную посылку, если страна назначения совпадает со страной магазина.
-     * Тяжёлую посылку оставляет {@link FreightShippingCalculator}.
-     */
-    @Override
     public boolean supports(Parcel parcel) {
-        boolean regularWeight = shippingProperties.isRegular(parcel.weightKg());
-        ShippingZone zone = shippingProperties.zoneOf(parcel.destinationCountry());
-
-        return regularWeight && zone == ShippingZone.DOMESTIC;
+        return HOME_COUNTRY.equalsIgnoreCase(parcel.destinationCountry());
     }
 
     /**
-     * Цена = вес × внутренний тариф.
+     * Цена = вес × 50.
      */
     @Override
-    public BigDecimal calculate(Parcel parcel) {
-        return parcel.weightKg().multiply(shippingProperties.domesticPricePerKg());
+    public ShippingQuote calculate(Parcel parcel) {
+        return new ShippingQuote("domestic", parcel.weightKg().multiply(PRICE_PER_KG));
     }
 }

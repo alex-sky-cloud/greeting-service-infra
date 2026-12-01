@@ -2,18 +2,17 @@ package com.example.multiimpl.supports;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * Каждый калькулятор сам решает через {@code supports}, берётся ли он за посылку.
+ * Сервис берёт первый калькулятор из списка конфигурации, который ответил {@code supports == true}.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -26,8 +25,8 @@ class ShippingControllerTest {
      * 2 кг в RU: domestic, 2 × 50 = 100.
      */
     @Test
-    void domesticCalculatorTakesParcelForHomeCountry() throws Exception {
-        requestQuote(2, "RU")
+    void domesticCalculatorTakesParcelForRussia() throws Exception {
+        requestQuote("{\"weightKg\":2,\"destinationCountry\":\"RU\"}")
                 .andExpect(jsonPath("$.calculatorName").value("domestic"))
                 .andExpect(jsonPath("$.price").value(100));
     }
@@ -37,34 +36,28 @@ class ShippingControllerTest {
      */
     @Test
     void internationalCalculatorTakesParcelForOtherCountry() throws Exception {
-        requestQuote(2, "DE")
+        requestQuote("{\"weightKg\":2,\"destinationCountry\":\"DE\"}")
                 .andExpect(jsonPath("$.calculatorName").value("international"))
                 .andExpect(jsonPath("$.price").value(800));
     }
 
     /**
-     * 40 кг в RU: тяжёлую посылку берёт только freight, 40 × 120 = 4800.
+     * 40 кг в RU: freight стоит в списке первым, 40 × 120 = 4800.
      */
     @Test
     void freightCalculatorTakesHeavyParcel() throws Exception {
-        requestQuote(40, "RU")
+        requestQuote("{\"weightKg\":40,\"destinationCountry\":\"RU\"}")
                 .andExpect(jsonPath("$.calculatorName").value("freight"))
                 .andExpect(jsonPath("$.price").value(4800));
     }
 
     /**
-     * Отправляет запрос на расчёт доставки.
-     *
-     * @param weightKg           вес посылки
-     * @param destinationCountry страна назначения
-     * @return результат запроса для дальнейших проверок
+     * @param body тело запроса с посылкой
+     * @return результат запроса для проверок
      */
-    private ResultActions requestQuote(int weightKg, String destinationCountry) throws Exception {
-        String body = "{\"weightKg\": " + weightKg + ", \"destinationCountry\": \"" + destinationCountry + "\"}";
-
+    private ResultActions requestQuote(String body) throws Exception {
         return mockMvc.perform(post("/api/shipping/quotes")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk());
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 }
