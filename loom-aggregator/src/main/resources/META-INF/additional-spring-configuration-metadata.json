@@ -1,0 +1,28 @@
+{
+  "properties": [
+    {
+      "name": "stub.news-sources[].name",
+      "type": "java.lang.String",
+      "description": "имя источника новостей, например reuters, bloomberg или interfax",
+      "sourceType": "ru.interview.loom.config.StubProperties$Endpoint"
+    },
+    {
+      "name": "stub.news-sources[].delay",
+      "type": "java.time.Duration",
+      "description": "обычная задержка ответа источника новостей",
+      "sourceType": "ru.interview.loom.config.StubProperties$Endpoint"
+    },
+    {
+      "name": "stub.currency-mirrors[].name",
+      "type": "java.lang.String",
+      "description": "имя зеркала курса, например mirror-a, mirror-b или mirror-c",
+      "sourceType": "ru.interview.loom.config.StubProperties$Endpoint"
+    },
+    {
+      "name": "stub.currency-mirrors[].delay",
+      "type": "java.time.Duration",
+      "description": "обычная задержка ответа зеркала курса",
+      "sourceType": "ru.interview.loom.config.StubProperties$Endpoint"
+    }
+  ]
+}

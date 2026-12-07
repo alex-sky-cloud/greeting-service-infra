@@ -46,3 +46,6 @@ Thumbs.db
 /reactive-study/.gradle/
 /reactor-workshop/gradle/
 /reactive-study/.gradle/
+
+# Local chat backup (sessions, rules). Do not commit.
+/backup/

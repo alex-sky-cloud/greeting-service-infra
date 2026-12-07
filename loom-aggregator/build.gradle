@@ -1,0 +1,88 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.2.0'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'ru.interview'
+version = '0.0.1-SNAPSHOT'
+description = 'Агрегатор внешних сервисов на виртуальных потоках и StructuredTaskScope'
+
+java {
+    toolchain {
+        // Java 27: последний GA, официально поддержан Spring Boot 4.2 и Gradle 9.9
+        languageVersion = JavaLanguageVersion.of(27)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Для виртуальных потоков зависимостей не нужно: это часть JDK
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-restclient'
+    // Метаданные для подсказок IntelliJ по ключам aggregator.* и stub.* в application.yaml
+    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// StructuredTaskScope в Java 27 — preview API (JEP 533): флаг нужен при компиляции и запуске
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs += ['--enable-preview']
+    options.encoding = 'UTF-8'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    // UTF-8 для System.out/err: в JDK 27 на Windows иначе остаётся native.encoding (OEM CP866)
+    jvmArgs '--enable-preview',
+            '-Dfile.encoding=UTF-8',
+            '-Dstdout.encoding=UTF-8',
+            '-Dstderr.encoding=UTF-8'
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+    }
+}
+
+// Уроки в docs/: тесты заданий помечены @Tag("exercise") и не входят в обычный test.
+// Если тест назван явно, например кнопкой Run в IntelliJ IDEA, тег не мешает.
+tasks.named('test') {
+    doFirst {
+        if (filter.includePatterns.isEmpty() && filter.commandLineIncludePatterns.isEmpty()) {
+            options.excludeTags 'exercise'
+        }
+    }
+}
+
+// Тесты заданий из уроков: gradlew exerciseTest, пока задание не решено, они падают
+tasks.register('exerciseTest', Test) {
+    group = 'verification'
+    description = 'Тесты практических заданий из docs/ (@Tag("exercise"))'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'exercise'
+    }
+}
+
+tasks.named('bootRun') {
+    jvmArgs '--enable-preview',
+            '-Dfile.encoding=UTF-8',
+            '-Dstdout.encoding=UTF-8',
+            '-Dstderr.encoding=UTF-8'
+}
+
+tasks.named('javadoc') {
+    options.encoding = 'UTF-8'
+    options.addBooleanOption('-enable-preview', true)
+    options.addStringOption('-release', '27')
+}
+
+// additional-spring-configuration-metadata.json должен быть на classpath до compileJava,
+// иначе процессор не вольёт вложенные ключи списков (name/delay) в metadata.
+tasks.named('compileJava') {
+    inputs.files(tasks.named('processResources'))
+}

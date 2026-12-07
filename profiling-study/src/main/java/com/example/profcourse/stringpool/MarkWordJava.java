@@ -2,6 +2,11 @@ package com.example.profcourse.stringpool;
 
 import org.openjdk.jol.info.ClassLayout;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedList;
+import java.util.List;
+
 /**
  * Демонстрация заголовка объекта {@code String} через библиотеку JOL.
  * JOL печатает mark word объекта литерала {@code "java"} и объекта {@code new String("java")}.
@@ -13,6 +18,8 @@ public final class MarkWordJava {
     }
 
     public static void main(String[] args) {
+
+
         // ldc загружает объект литерала "java" из string pool.
         String literal = "java";
 
@@ -40,4 +47,5 @@ public final class MarkWordJava {
         System.out.println("**** " + title);
         System.out.println(ClassLayout.parseInstance(text).toPrintable());
     }
+
 }

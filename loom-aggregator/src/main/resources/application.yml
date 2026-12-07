@@ -1,0 +1,69 @@
+# Имя приложения (логи, Actuator)
+spring:
+  application:
+    name: loom-aggregator
+  # Tomcat обрабатывает каждый запрос в своём виртуальном потоке (Spring Boot 3.2+).
+  # Без этой настройки обработчик шёл бы в пуле платформенных потоков.
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  # Порт HTTP. Пустой stub.base-url берёт именно его: http://localhost:<этот порт>
+  port: 8080
+
+# Логирование. Имя потока и признак virtual в сообщение пишет ThreadLog, не pattern.
+logging:
+  pattern:
+    # Консоль: время, уровень, короткий класс, сообщение
+    console: '%d{HH:mm:ss.SSS} %-5level %-26logger{0} : %msg%n'
+  file:
+    # Файл ошибок в корне проекта (рядом с build.gradle). Создаётся при запуске.
+    name: app.log
+  threshold:
+    # В файл попадают только ERROR и выше; консоль по-прежнему INFO
+    file: ERROR
+  charset:
+    # Явно UTF-8, чтобы на Windows файл не писался в OEM CP866
+    file: UTF-8
+    console: UTF-8
+
+# Настройки агрегатора (префикс aggregator, см. AggregatorProperties)
+aggregator:
+  # Общий таймаут на весь ответ. Передаётся в StructuredTaskScope.Configuration.withTimeout.
+  # Сценарий ?slow=news: заглушка новостей спит stub.slow-delay (6 с) и не укладывается в 3 с → HTTP 504
+  timeout: 3s
+
+# Заглушки внешних сервисов в этом же приложении (/stub/**).
+# Агрегатор ходит к ним по HTTP через RestClient и сам передаёт delayMs / fail.
+# Параметры запроса ?fail= и ?slow= выбирают, какой сервис ответит 503 или заснёт на slow-delay.
+stub:
+  # Пустая строка: адрес берётся как http://localhost:<фактический порт сервера>
+  base-url: ""
+  # Обычная задержка сервиса курса валют (сценарий успеха, часть ?fail=currency)
+  currency-delay: 300ms
+  # Обычная задержка биржи. При ?fail=stock заглушка отвечает 503 после этой паузы (~200 мс)
+  stock-delay: 200ms
+  # Задержка сервиса криптовалют. Нужна для задания 1 (?crypto=)
+  crypto-delay: 400ms
+  # Задержка «медленного» режима: подставляется вместо обычной, если в запросе ?slow=<сервис>
+  slow-delay: 6s
+  # Сколько одновременных запросов выдерживает биржа; сверх лимита — HTTP 429. Задание 4 (Semaphore)
+  stock-max-concurrent: 2
+  # Источники новостей во вложенном scope. В успехе ответ ждёт самого медленного (interfax, 1800 мс).
+  # ?fail=reuters|bloomberg|interfax или ?fail=news валит источник; при отмене scope им приходит interrupt
+  news-sources:
+    - name: reuters
+      delay: 600ms
+    - name: bloomberg
+      delay: 1000ms
+    - name: interfax
+      delay: 1800ms
+  # Зеркала курса для задания 3 (GET /api/rate, Joiner.anySuccessfulOrThrow — первое успешное)
+  currency-mirrors:
+    - name: mirror-a
+      delay: 800ms
+    - name: mirror-b
+      delay: 300ms
+    - name: mirror-c
+      delay: 500ms
