@@ -1,26 +1,17 @@
 package ru.interview.loom.stub;
 
 import java.math.BigDecimal;
-import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
-import ru.interview.loom.config.StubProperties;
 import ru.interview.loom.model.CurrencyRate;
 import ru.interview.loom.model.NewsItem;
 import ru.interview.loom.model.StockQuote;
-import ru.interview.loom.support.RequestClock;
 import ru.interview.loom.support.RequestContext;
-import ru.interview.loom.support.ThreadLog;
 
 /**
  * Заглушки внешних сервисов: курс валют, биржа, новости, криптовалюта.
@@ -31,35 +22,31 @@ import ru.interview.loom.support.ThreadLog;
  *
  * <p>Биржа выдерживает не больше {@code stub.stock-max-concurrent} одновременных
  * запросов, лишние получают {@code 429 Too Many Requests} (для задания 4).</p>
+ *
+ * <p>Контроллер только принимает запросы. Задержку и {@code 503} делает {@link StubLatencyEmulator},
+ * предел биржи — {@link StockLoadLimiter}, данные ответов — {@link StubMarketData},
+ * журнал отдаёт {@link StubJournalController}.</p>
  */
 @RestController
 @RequestMapping("/stub")
 public class StubController {
 
-    private static final Logger log = LoggerFactory.getLogger(StubController.class);
-
-    private static final Map<String, BigDecimal> RATES = Map.of(
-            "BYN", new BigDecimal("3.25"), "EUR", new BigDecimal("0.92"), "RUB", new BigDecimal("96.50"));
-    private static final Map<String, BigDecimal> PRICES = Map.of(
-            "AAPL", new BigDecimal("230.10"), "MSFT", new BigDecimal("415.20"), "NVDA", new BigDecimal("135.40"));
-    private static final Map<String, String> HEADLINES = Map.of(
-            "reuters", "%s: выручка выше прогноза",
-            "bloomberg", "%s: аналитики повысили целевую цену",
-            "interfax", "%s: объём торгов вырос");
-
-    private final StubProperties stubProperties;
-    private final StubJournal journal;
-    private final AtomicInteger stockInFlight = new AtomicInteger();
+    private final StubLatencyEmulator emulator;
+    private final StockLoadLimiter stockLoadLimiter;
+    private final StubMarketData marketData;
 
     /**
      * Создаёт заглушки.
      *
-     * @param stubProperties настройки заглушек
-     * @param journal        журнал входящих запросов
+     * @param emulator         задержка ответа и ответ {@code 503}
+     * @param stockLoadLimiter предел одновременных запросов к бирже
+     * @param marketData       данные ответов
      */
-    public StubController(StubProperties stubProperties, StubJournal journal) {
-        this.stubProperties = stubProperties;
-        this.journal = journal;
+    public StubController(StubLatencyEmulator emulator, StockLoadLimiter stockLoadLimiter,
+                          StubMarketData marketData) {
+        this.emulator = emulator;
+        this.stockLoadLimiter = stockLoadLimiter;
+        this.marketData = marketData;
     }
 
     /**
@@ -80,8 +67,8 @@ public class StubController {
                                  @RequestParam(defaultValue = "false") boolean fail,
                                  @RequestHeader(value = RequestContext.REQUEST_ID_HEADER, required = false) String requestId)
             throws InterruptedException {
-        emulate("currency:" + mirror, delayMs, fail, requestId);
-        return new CurrencyRate(currency, RATES.getOrDefault(currency, BigDecimal.ONE), mirror);
+        emulator.emulate("currency:" + mirror, delayMs, fail, requestId);
+        return new CurrencyRate(currency, marketData.rate(currency), mirror);
     }
 
     /**
@@ -100,17 +87,12 @@ public class StubController {
                             @RequestParam(defaultValue = "false") boolean fail,
                             @RequestHeader(value = RequestContext.REQUEST_ID_HEADER, required = false) String requestId)
             throws InterruptedException {
-        int inFlight = stockInFlight.incrementAndGet();
+        stockLoadLimiter.enter();
         try {
-            if (inFlight > stubProperties.stockMaxConcurrent()) {
-                log.warn("stub stock: {} одновременных запросов при лимите {} -> 429",
-                        inFlight, stubProperties.stockMaxConcurrent());
-                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "биржа перегружена");
-            }
-            emulate("stock", delayMs, fail, requestId);
-            return new StockQuote(ticker, PRICES.getOrDefault(ticker, new BigDecimal("100.00")));
+            emulator.emulate("stock", delayMs, fail, requestId);
+            return new StockQuote(ticker, marketData.stockPrice(ticker));
         } finally {
-            stockInFlight.decrementAndGet();
+            stockLoadLimiter.leave();
         }
     }
 
@@ -132,8 +114,8 @@ public class StubController {
                          @RequestParam(defaultValue = "false") boolean fail,
                          @RequestHeader(value = RequestContext.REQUEST_ID_HEADER, required = false) String requestId)
             throws InterruptedException {
-        emulate("news:" + source, delayMs, fail, requestId);
-        return new NewsItem(source, HEADLINES.getOrDefault(source, "%s: без новостей").formatted(ticker));
+        emulator.emulate("news:" + source, delayMs, fail, requestId);
+        return new NewsItem(source, marketData.headline(source, ticker));
     }
 
     /**
@@ -152,40 +134,8 @@ public class StubController {
                                       @RequestParam(defaultValue = "false") boolean fail,
                                       @RequestHeader(value = RequestContext.REQUEST_ID_HEADER, required = false) String requestId)
             throws InterruptedException {
-        emulate("crypto", delayMs, fail, requestId);
-        BigDecimal price = "BTC".equals(symbol) ? new BigDecimal("97000.00") : new BigDecimal("3500.00");
+        emulator.emulate("crypto", delayMs, fail, requestId);
+        BigDecimal price = marketData.cryptoPrice(symbol);
         return Map.of("symbol", symbol, "priceUsd", price);
-    }
-
-    /**
-     * Записи журнала по идентификатору запроса (для проверки задания 5).
-     *
-     * @param requestId идентификатор
-     * @return список вызовов заглушек с этим идентификатором
-     */
-    @GetMapping("/journal")
-    public List<StubJournal.Entry> journal(@RequestParam String requestId) {
-        return journal.findByRequestId(requestId);
-    }
-
-    /**
-     * Общая логика заглушки: записать в журнал, подождать, при необходимости упасть.
-     *
-     * @param service   имя сервиса для журнала и лога
-     * @param delayMs   задержка
-     * @param fail      ответить ли {@code 503}
-     * @param requestId идентификатор запроса из заголовка
-     * @throws InterruptedException если поток прервали во время задержки
-     */
-    private void emulate(String service, long delayMs, boolean fail, String requestId) throws InterruptedException {
-        RequestClock clock = RequestClock.start();
-        journal.record(service, requestId);
-        // Thread.sleep на виртуальном потоке не держит поток ОС: носитель свободен
-        Thread.sleep(delayMs);
-        if (fail) {
-            ThreadLog.warn(log, clock, "stub " + service + ": отвечаю 503");
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, service + " недоступен");
-        }
-        ThreadLog.info(log, clock, "stub " + service + ": отвечаю 200");
     }
 }

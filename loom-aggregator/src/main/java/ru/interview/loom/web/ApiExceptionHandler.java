@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import ru.interview.loom.client.UpstreamException;
 import ru.interview.loom.model.ErrorResponse;
 import ru.interview.loom.report.ReportTimeoutException;
-import ru.interview.loom.support.RequestClock;
 
 /**
  * Превращает исключения агрегатора в HTTP-ответы.
@@ -44,7 +43,7 @@ public class ApiExceptionHandler {
     public ResponseEntity<ErrorResponse> upstreamFailure(UpstreamException failure, HttpServletRequest request) {
         log.error("сбой внешнего сервиса {}: {}", failure.service(), failure.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                .body(new ErrorResponse("upstream_failure", failure.service(), failure.getMessage(), elapsed(request)));
+                .body(new ErrorResponse("upstream_failure", failure.service(), failure.getMessage(), RequestClockAttribute.elapsed(request)));
     }
 
     /**
@@ -58,7 +57,7 @@ public class ApiExceptionHandler {
     public ResponseEntity<ErrorResponse> timeout(ReportTimeoutException failure, HttpServletRequest request) {
         log.error("таймаут агрегатора: {}", failure.getMessage());
         return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT)
-                .body(new ErrorResponse("timeout", null, failure.getMessage(), elapsed(request)));
+                .body(new ErrorResponse("timeout", null, failure.getMessage(), RequestClockAttribute.elapsed(request)));
     }
 
     /**
@@ -72,18 +71,6 @@ public class ApiExceptionHandler {
     public ResponseEntity<ErrorResponse> notImplemented(UnsupportedOperationException failure,
                                                         HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED)
-                .body(new ErrorResponse("not_implemented", null, failure.getMessage(), elapsed(request)));
-    }
-
-    /**
-     * Сколько прошло с начала обработки запроса.
-     *
-     * @param request HTTP-запрос с атрибутом {@link ReportController#CLOCK_ATTRIBUTE}
-     * @return миллисекунды или {@code -1}, если атрибута нет
-     */
-    private static long elapsed(HttpServletRequest request) {
-        return request.getAttribute(ReportController.CLOCK_ATTRIBUTE) instanceof RequestClock clock
-                ? clock.elapsedMs()
-                : -1;
+                .body(new ErrorResponse("not_implemented", null, failure.getMessage(), RequestClockAttribute.elapsed(request)));
     }
 }

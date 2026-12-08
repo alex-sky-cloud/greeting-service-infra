@@ -1,6 +1,6 @@
-# Уроки по виртуальным потокам
+# Уроки по **virtual threads**
 
-Эти уроки учат работать с виртуальными потоками на практике. Они построены на проекте loom-aggregator. Теория лежит в папке `docs`. Тесты к урокам лежат в `src/test/java`. Запускать приложение для уроков не нужно.
+Эти уроки учат работать с **virtual threads** на практике. Они построены на проекте loom-aggregator. Теория лежит в папке `docs`. Тесты к урокам лежат в `src/test/java`. Запускать приложение для уроков не нужно.
 
 ## Как пользоваться
 
@@ -13,14 +13,14 @@
 
 ## Уроки
 
-1. [Виртуальный и платформенный поток](01-virtual-vs-platform-thread.md). Носитель, монтирование и размонтирование.
-2. [Способы создать виртуальный поток](02-creating-virtual-threads.md). `Thread.ofVirtual`, `Thread.startVirtualThread`, `Executors.newVirtualThreadPerTaskExecutor`.
-3. [Много блокирующих задач и почему пул не нужен](03-many-blocking-tasks.md). Десять тысяч задач со сном.
-4. [Ограничение параллелизма через Semaphore](04-limiting-concurrency-semaphore.md). Разрешения и `finally`.
-5. [Закрепление потока, synchronized и ReentrantLock](05-pinning-synchronized-reentrantlock.md). Что изменил JEP 491 в Java 24.
+1. [**virtual thread** и **platform thread**](01-virtual-vs-platform-thread.md). **carrier thread**, **mount** и **unmount**.
+2. [Способы создать **virtual thread**](02-creating-virtual-threads.md). `Thread.ofVirtual`, `Thread.startVirtualThread`, `Executors.newVirtualThreadPerTaskExecutor`.
+3. [Много **blocking** задач и почему **thread pool** не нужен](03-many-blocking-tasks.md). Десять тысяч задач со сном.
+4. [Ограничение параллелизма через `Semaphore`](04-limiting-concurrency-semaphore.md). **permit** и `finally`.
+5. [**pinning**, `synchronized` и `ReentrantLock`](05-pinning-synchronized-reentrantlock.md). Что изменил JEP 491 в Java 24.
 6. [ThreadLocal и ScopedValue](06-threadlocal-and-scopedvalue.md). Стабильный `ScopedValue` с Java 25.
-7. [Агрегация нескольких вызовов с общим таймаутом](07-aggregation-with-timeout-futures.md). `ExecutorService` и `Future`.
-8. [Структурная конкурентность](08-structured-concurrency.md). `StructuredTaskScope` как preview API Java 27.
+7. [Агрегация нескольких вызовов с общим **timeout**](07-aggregation-with-timeout-futures.md). `ExecutorService` и `Future`.
+8. [**structured concurrency**](08-structured-concurrency.md). `StructuredTaskScope` как **preview API** Java 27.
 
 Уроки идут от простого к сложному. Уроки 7 и 8 связаны с самим проектом. После них можно возвращаться к файлу `TASKS.md`. Урок 4 готовит задание 4, урок 6 готовит задание 5, а уроки 7 и 8 готовят задания 6 и 7.
 
@@ -47,9 +47,8 @@
 
 Для тестов заданий в `build.gradle` добавлены два блока.
 
-Первый блок настраивает задачу `test`. Он исключает тег `exercise`, если вы не назвали тест явно. Когда тест назван явно, например кнопкой Run в IntelliJ IDEA, тег не мешает. Без этого условия кнопка Run на тесте задания сообщала бы, что тестов не найдено.
-
-Второй блок добавляет задачу `exerciseTest`. Она запускает только тесты с тегом `exercise`.
+- Первый блок настраивает задачу `test`. Он исключает тег `exercise`, если вы не назвали тест явно. Когда тест назван явно, например кнопкой Run в IntelliJ IDEA, тег не мешает. Без этого условия кнопка Run на тесте задания сообщала бы, что тестов не найдено.
+- Второй блок добавляет задачу `exerciseTest`. Она запускает только тесты с тегом `exercise`.
 
 Флаги `--enable-preview` и UTF-8 для `exerciseTest` берутся из общей настройки всех задач `Test`, которая в проекте уже была.
 

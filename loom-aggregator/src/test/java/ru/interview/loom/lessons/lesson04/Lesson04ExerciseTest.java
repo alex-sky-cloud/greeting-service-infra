@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import ru.interview.loom.lessons.ConcurrencyMeter;
+import ru.interview.loom.lessons.VirtualThreadAudit;
 
 /**
  * Тест задания урока 4. Пока класс {@link LimitedRunner} не написан, тест падает.
@@ -50,11 +51,14 @@ class Lesson04ExerciseTest {
     @Test
     void tasksRunInVirtualThreads() throws InterruptedException {
         ConcurrencyMeter meter = new ConcurrencyMeter();
+        VirtualThreadAudit audit = new VirtualThreadAudit();
 
-        runner.runAll(List.of(meter.task(Duration.ofMillis(10)), meter.task(Duration.ofMillis(10))), 2);
+        runner.runAll(List.of(
+                audit.audited(meter.task(Duration.ofMillis(10))),
+                audit.audited(meter.task(Duration.ofMillis(10)))), 2);
 
         assertThat(meter.completed()).isEqualTo(2);
-        assertThat(meter.allTasksWereVirtual()).isTrue();
+        assertThat(audit.allTasksWereVirtual()).isTrue();
     }
 
     @Test

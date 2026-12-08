@@ -2,7 +2,6 @@ package ru.interview.loom;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,6 +13,9 @@ import ru.interview.loom.support.SubtaskStats.Outcome;
 /**
  * Интеграционные тесты основных сценариев: приложение поднимается на случайном порту,
  * агрегатор по HTTP ходит в заглушки этого же приложения.
+ *
+ * <p>Здесь сценарии {@code /api/report} на {@code StructuredTaskScope}; сценарии
+ * {@code /api/report-futures} — в {@link FutureReportScenariosTest}.</p>
  *
  * <p>Задержки заглушек (см. {@code application.yaml}): курс 300 мс, биржа 200 мс,
  * новости 600 / 1000 / 1800 мс, общий таймаут 3 с.</p>
@@ -68,40 +70,5 @@ class ReportScenariosTest {
         assertThat(reply.status()).isEqualTo(504);
         assertThat(reply.body().get("error").asString()).isEqualTo("timeout");
         assertThat(reply.elapsedMs()).isBetween(2_900L, 4_500L);
-    }
-
-    /**
-     * {@code Future} + try-with-resources: та же ошибка биржи, но ответ только через ~1,8 с —
-     * {@code close()} ждёт ненужные новости, и они успешно догружаются впустую.
-     */
-    @Test
-    void futuresWaitForUselessSubtasks() {
-        long newsDoneBefore = stats.count("news:interfax", Outcome.SUCCESS);
-
-        HttpProbe.Reply reply = HttpProbe.get(port, "/api/report-futures?fail=stock");
-
-        assertThat(reply.status()).isEqualTo(502);
-        assertThat(reply.elapsedMs()).isGreaterThanOrEqualTo(1_700L);
-        assertThat(stats.count("news:interfax", Outcome.SUCCESS)).isEqualTo(newsDoneBefore + 1);
-    }
-
-    /**
-     * {@code Future} без закрытия executor: ошибка уходит быстро, но новости продолжают
-     * грузиться в фоне уже после ответа — утечка работы.
-     *
-     * @throws InterruptedException если тест прервали во время ожидания
-     */
-    @Test
-    void futuresLeakWorkAfterResponse() throws InterruptedException {
-        long newsDoneBefore = stats.count("news:interfax", Outcome.SUCCESS);
-
-        HttpProbe.Reply reply = HttpProbe.get(port, "/api/report-futures?fail=stock&mode=leak");
-
-        assertThat(reply.status()).isEqualTo(502);
-        assertThat(reply.elapsedMs()).isLessThan(1_000L);
-        // Ответ уже отправлен, а задача interfax ещё работает
-        assertThat(stats.count("news:interfax", Outcome.SUCCESS)).isEqualTo(newsDoneBefore);
-        Thread.sleep(Duration.ofMillis(2_000));
-        assertThat(stats.count("news:interfax", Outcome.SUCCESS)).isEqualTo(newsDoneBefore + 1);
     }
 }

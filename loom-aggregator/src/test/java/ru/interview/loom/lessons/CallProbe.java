@@ -2,15 +2,30 @@ package ru.interview.loom.lessons;
 
 import java.time.Duration;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 /**
- * Помощник тестов. Делает вызовы, которые спят, падают или сообщают о прерывании.
+ * Помощник тестов. Делает вызовы, которые спят или падают.
+ * О прерывании сна вызовы сообщают в {@link InterruptionWatch}.
  */
 public final class CallProbe {
 
-    private final CountDownLatch interrupted = new CountDownLatch(1);
+    private final InterruptionWatch interruptions;
+
+    /**
+     * Создаёт помощника, которому не нужно следить за прерываниями.
+     */
+    public CallProbe() {
+        this(new InterruptionWatch());
+    }
+
+    /**
+     * Создаёт помощника, который сообщает о прерванных вызовах заданному наблюдателю.
+     *
+     * @param interruptions наблюдатель за прерываниями
+     */
+    public CallProbe(InterruptionWatch interruptions) {
+        this.interruptions = interruptions;
+    }
 
     /**
      * Вызов спит заданное время и возвращает результат. Если сон прервали, вызов запоминает это.
@@ -25,7 +40,7 @@ public final class CallProbe {
                 Thread.sleep(sleep);
                 return result;
             } catch (InterruptedException exception) {
-                interrupted.countDown();
+                interruptions.recordInterruption();
                 throw exception;
             }
         };
@@ -43,16 +58,5 @@ public final class CallProbe {
             Thread.sleep(sleep);
             throw failure;
         };
-    }
-
-    /**
-     * Ждёт, пока какой-нибудь вызов из этого помощника получит прерывание.
-     *
-     * @param timeout сколько ждать
-     * @return {@code true}, если прерывание пришло вовремя
-     * @throws InterruptedException если ожидание прервали
-     */
-    public boolean awaitInterruption(Duration timeout) throws InterruptedException {
-        return interrupted.await(timeout.toMillis(), TimeUnit.MILLISECONDS);
     }
 }

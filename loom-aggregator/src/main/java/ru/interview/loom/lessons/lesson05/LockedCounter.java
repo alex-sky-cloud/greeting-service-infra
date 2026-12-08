@@ -1,12 +1,17 @@
 package ru.interview.loom.lessons.lesson05;
 
 import java.time.Duration;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Задание урока 5. Счётчик, который защищён {@code ReentrantLock}, а не {@code synchronized}.
  *
  * <p>В классе должно быть поле типа {@code ReentrantLock}. Методы с ключевым словом
  * {@code synchronized} в классе не нужны.</p>
+ *
+ * <p>Счётчик только увеличивается и отдаёт своё значение. Ограниченное ожидание замка
+ * лежит в {@link TimedCounterIncrement}, а удержание замка в {@link CounterLockHolder}.
+ * Оба класса берут замок через метод {@code lock()}.</p>
  *
  * <p>Решение проверяет тест {@code Lesson05ExerciseTest}.</p>
  */
@@ -23,22 +28,11 @@ public class LockedCounter {
     }
 
     /**
-     * Ждёт замок не дольше {@code maxWait}. Если замок получен, увеличивает счётчик на единицу.
+     * Возвращает замок счётчика. Другие классы урока берут тот же замок, чтобы работать с этим же счётчиком.
      *
-     * @param maxWait сколько можно ждать замок
-     * @return {@code true}, если счётчик увеличен
-     * @throws InterruptedException если ожидание прервали
+     * @return замок счётчика
      */
-    public boolean tryIncrement(Duration maxWait) throws InterruptedException {
-        throw new UnsupportedOperationException("TODO");
-    }
-
-    /**
-     * Берёт замок, выполняет переданный код и отпускает замок.
-     *
-     * @param whileHolding код, который выполняется под замком
-     */
-    public void holdLock(Runnable whileHolding) {
+    ReentrantLock lock() {
         throw new UnsupportedOperationException("TODO");
     }
 

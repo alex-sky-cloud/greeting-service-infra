@@ -2,7 +2,7 @@ package ru.interview.loom.report;
 
 import java.util.Set;
 import org.springframework.stereotype.Service;
-import ru.interview.loom.client.ExternalServicesClient;
+import ru.interview.loom.client.CurrencyRateSource;
 import ru.interview.loom.config.StubProperties;
 import ru.interview.loom.model.CurrencyRate;
 
@@ -16,17 +16,17 @@ import ru.interview.loom.model.CurrencyRate;
 @Service
 public class MirrorRateService {
 
-    private final ExternalServicesClient client;
+    private final CurrencyRateSource currencyRateSource;
     private final StubProperties stubProperties;
 
     /**
      * Создаёт сервис.
      *
-     * @param client         HTTP-клиент внешних сервисов
-     * @param stubProperties настройки заглушек (список зеркал)
+     * @param currencyRateSource источник курса (основной сервис и зеркала)
+     * @param stubProperties     настройки заглушек (список зеркал)
      */
-    public MirrorRateService(ExternalServicesClient client, StubProperties stubProperties) {
-        this.client = client;
+    public MirrorRateService(CurrencyRateSource currencyRateSource, StubProperties stubProperties) {
+        this.currencyRateSource = currencyRateSource;
         this.stubProperties = stubProperties;
     }
 

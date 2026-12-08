@@ -8,8 +8,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -43,27 +41,6 @@ class Lesson05ExerciseTest {
     }
 
     @Test
-    void tryIncrementGivesUpWhileLockIsHeld() throws InterruptedException {
-        LockedCounter counter = new LockedCounter();
-        CountDownLatch locked = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        Thread holder = Thread.ofVirtual().start(() -> counter.holdLock(() -> {
-            locked.countDown();
-            awaitQuietly(release);
-        }));
-        assertThat(locked.await(5, TimeUnit.SECONDS)).as("holdLock должен взять замок").isTrue();
-
-        boolean whileHeld = counter.tryIncrement(Duration.ofMillis(50));
-        release.countDown();
-        holder.join();
-        boolean afterRelease = counter.tryIncrement(Duration.ofMillis(500));
-
-        assertThat(whileHeld).isFalse();
-        assertThat(afterRelease).isTrue();
-        assertThat(counter.value()).isEqualTo(1L);
-    }
-
-    @Test
     void classUsesReentrantLockInsteadOfSynchronizedMethods() {
         boolean hasLockField = Arrays.stream(LockedCounter.class.getDeclaredFields())
                 .anyMatch(field -> field.getType() == ReentrantLock.class);
@@ -73,13 +50,5 @@ class Lesson05ExerciseTest {
 
         assertThat(hasLockField).as("в классе нужно поле ReentrantLock").isTrue();
         assertThat(hasSynchronizedMethod).as("synchronized методы не нужны").isFalse();
-    }
-
-    private static void awaitQuietly(CountDownLatch latch) {
-        try {
-            latch.await();
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

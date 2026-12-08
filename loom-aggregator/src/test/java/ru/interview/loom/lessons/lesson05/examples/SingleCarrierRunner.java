@@ -1,10 +1,7 @@
 package ru.interview.loom.lessons.lesson05.examples;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
@@ -28,10 +25,7 @@ final class SingleCarrierRunner {
      * @throws InterruptedException если ожидание процесса прервали
      */
     static Duration run(String mode) throws IOException, InterruptedException {
-        Path source = Files.createTempDirectory("pin-probe").resolve("PinProbe.java");
-        try (InputStream resource = SingleCarrierRunner.class.getResourceAsStream("/lessons/lesson05/PinProbe.java")) {
-            Files.copy(resource, source, StandardCopyOption.REPLACE_EXISTING);
-        }
+        Path source = PinProbeSource.extract();
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         Process process = new ProcessBuilder(java,
                 "-Djdk.virtualThreadScheduler.parallelism=1",

@@ -15,22 +15,8 @@ public class PinProbe {
         List<Thread> threads = new ArrayList<>();
         for (int index = 0; index < 4; index++) {
             // У каждого потока свой замок, поэтому потоки не конкурируют за замок
-            Object monitor = new Object();
-            ReentrantLock lock = new ReentrantLock();
-            threads.add(Thread.ofVirtual().start(() -> {
-                if (useMonitor) {
-                    synchronized (monitor) {
-                        sleepInsideLock();
-                    }
-                } else {
-                    lock.lock();
-                    try {
-                        sleepInsideLock();
-                    } finally {
-                        lock.unlock();
-                    }
-                }
-            }));
+            Guard guard = useMonitor ? new MonitorGuard() : new LockGuard();
+            threads.add(Thread.ofVirtual().start(() -> guard.runGuarded(PinProbe::sleepInsideLock)));
         }
         for (Thread thread : threads) {
             thread.join();
@@ -43,6 +29,47 @@ public class PinProbe {
             Thread.sleep(300);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Способ защитить участок кода: монитор или замок.
+     */
+    interface Guard {
+
+        void runGuarded(Runnable action);
+    }
+
+    /**
+     * Защита через {@code synchronized}.
+     */
+    static final class MonitorGuard implements Guard {
+
+        private final Object monitor = new Object();
+
+        @Override
+        public void runGuarded(Runnable action) {
+            synchronized (monitor) {
+                action.run();
+            }
+        }
+    }
+
+    /**
+     * Защита через {@code ReentrantLock}.
+     */
+    static final class LockGuard implements Guard {
+
+        private final ReentrantLock lock = new ReentrantLock();
+
+        @Override
+        public void runGuarded(Runnable action) {
+            lock.lock();
+            try {
+                action.run();
+            } finally {
+                lock.unlock();
+            }
         }
     }
 }

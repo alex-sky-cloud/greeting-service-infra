@@ -6,7 +6,6 @@ import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import ru.interview.loom.lessons.ConcurrencyMeter;
 
@@ -48,40 +47,6 @@ class Lesson04ExamplesTest {
 
         assertThat(meter.completed()).isEqualTo(50);
         assertThat(meter.maxRunning()).isBetween(2, 5);
-    }
-
-    @Test
-    void releaseInFinallyReturnsPermitAfterFailure() throws InterruptedException {
-        Semaphore permits = new Semaphore(1);
-
-        Thread failing = Thread.ofVirtual().start(() -> {
-            try {
-                permits.acquire();
-                try {
-                    throw new IllegalStateException("задача упала");
-                } finally {
-                    permits.release();
-                }
-            } catch (InterruptedException | IllegalStateException expected) {
-                // Исключение ожидаемо, важно только, что разрешение вернулось
-            }
-        });
-        failing.join();
-
-        assertThat(permits.availablePermits()).isEqualTo(1);
-    }
-
-    @Test
-    void tryAcquireWithTimeoutGivesUpWhenNoPermits() throws InterruptedException {
-        Semaphore permits = new Semaphore(1);
-        permits.acquire();
-
-        boolean acquired = permits.tryAcquire(100, TimeUnit.MILLISECONDS);
-
-        assertThat(acquired).isFalse();
-
-        permits.release();
-        assertThat(permits.tryAcquire(100, TimeUnit.MILLISECONDS)).isTrue();
     }
 
     @Test

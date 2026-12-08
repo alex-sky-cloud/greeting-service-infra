@@ -3,17 +3,15 @@ package ru.interview.loom.report;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.StructuredTaskScope;
-import java.util.concurrent.StructuredTaskScope.CancelledByTimeoutException;
-import java.util.concurrent.StructuredTaskScope.Joiner;
 import java.util.concurrent.StructuredTaskScope.Subtask;
 import java.util.concurrent.ThreadFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import ru.interview.loom.client.ExternalServicesClient;
+import ru.interview.loom.client.CurrencyRateSource;
+import ru.interview.loom.client.StockQuoteSource;
 import ru.interview.loom.client.UpstreamException;
 import ru.interview.loom.config.AggregatorProperties;
-import ru.interview.loom.config.StubProperties;
 import ru.interview.loom.model.ClientReport;
 import ru.interview.loom.model.CurrencyRate;
 import ru.interview.loom.model.NewsItem;
@@ -36,6 +34,9 @@ import ru.interview.loom.support.ThreadLog;
  * </ul>
  * <p>Новости грузятся во <b>вложенном</b> scope: подзадача «новости» сама открывает scope
  * на три источника. Получается дерево задач; отмена внешнего scope доходит до листьев.</p>
+ *
+ * <p>Здесь только внешний scope. Вложенный scope новостей — {@link StructuredNewsLoader},
+ * перевод ошибки {@code join()} в ответ — {@link ScopeFailureTranslator}.</p>
  */
 @Service
 public class StructuredReportService {
@@ -43,31 +44,39 @@ public class StructuredReportService {
     private static final Logger log = LoggerFactory.getLogger(StructuredReportService.class);
 
     // Именованные виртуальные потоки: в логах видно report-N и news-N вместо пустого имени
+    // (фабрика news-N — в StructuredNewsLoader)
     private static final ThreadFactory REPORT_THREADS = Thread.ofVirtual().name("report-", 0).factory();
-    private static final ThreadFactory NEWS_THREADS = Thread.ofVirtual().name("news-", 0).factory();
 
-    private final ExternalServicesClient client;
+    private final CurrencyRateSource currencyRateSource;
+    private final StockQuoteSource stockQuoteSource;
+    private final StructuredNewsLoader newsLoader;
     private final SubtaskTracker tracker;
     private final ReportAssembler assembler;
+    private final ScopeFailureTranslator failureTranslator;
     private final AggregatorProperties aggregatorProperties;
-    private final StubProperties stubProperties;
 
     /**
      * Создаёт сервис.
      *
-     * @param client               HTTP-клиент внешних сервисов
+     * @param currencyRateSource   источник курса валют
+     * @param stockQuoteSource     источник котировок
+     * @param newsLoader           загрузка новостей во вложенном scope
      * @param tracker              лог и счётчики подзадач
      * @param assembler            сборщик отчёта
+     * @param failureTranslator    перевод ошибки {@code join()} в исключение приложения
      * @param aggregatorProperties настройки агрегатора (таймаут)
-     * @param stubProperties       настройки заглушек (список источников новостей)
      */
-    public StructuredReportService(ExternalServicesClient client, SubtaskTracker tracker, ReportAssembler assembler,
-                                   AggregatorProperties aggregatorProperties, StubProperties stubProperties) {
-        this.client = client;
+    public StructuredReportService(CurrencyRateSource currencyRateSource, StockQuoteSource stockQuoteSource,
+                                   StructuredNewsLoader newsLoader, SubtaskTracker tracker, ReportAssembler assembler,
+                                   ScopeFailureTranslator failureTranslator,
+                                   AggregatorProperties aggregatorProperties) {
+        this.currencyRateSource = currencyRateSource;
+        this.stockQuoteSource = stockQuoteSource;
+        this.newsLoader = newsLoader;
         this.tracker = tracker;
         this.assembler = assembler;
+        this.failureTranslator = failureTranslator;
         this.aggregatorProperties = aggregatorProperties;
-        this.stubProperties = stubProperties;
     }
 
     /**
@@ -99,11 +108,11 @@ public class StructuredReportService {
 
             // fork() не блокирует: сразу возвращает Subtask и запускает лямбду в новом виртуальном потоке
             Subtask<CurrencyRate> rateTask = scope.fork(
-                    () -> tracker.track("currency", clock, () -> client.currencyRate(currency, scenario)));
+                    () -> tracker.track("currency", clock, () -> currencyRateSource.currencyRate(currency, scenario)));
             Subtask<StockQuote> quoteTask = scope.fork(
-                    () -> tracker.track("stock", clock, () -> client.stockQuote(ticker, scenario)));
+                    () -> tracker.track("stock", clock, () -> stockQuoteSource.stockQuote(ticker, scenario)));
             Subtask<List<NewsItem>> newsTask = scope.fork(
-                    () -> tracker.track("news", clock, () -> loadNews(ticker, scenario, clock)));
+                    () -> tracker.track("news", clock, () -> newsLoader.loadNews(ticker, scenario, clock)));
             // TODO Задание 1: четвёртая подзадача — криптовалюта (параметр crypto)
 
             ThreadLog.info(log, clock, "scope: 3 подзадачи запущены, владелец ждёт в join()");
@@ -121,67 +130,7 @@ public class StructuredReportService {
         } catch (ExecutionException failure) {
             // Сюда попадаем уже после close(): все потоки scope гарантированно завершены
             ThreadLog.warn(log, clock, "scope: закрыт с ошибкой -> " + failure.getCause());
-            throw translate(failure);
+            throw failureTranslator.translate(failure);
         }
-    }
-
-    /**
-     * Загружает новости из всех источников во вложенном scope.
-     *
-     * <p>Joiner {@code allSuccessfulOrThrow(Function)} возвращает из {@code join()} список
-     * результатов в порядке {@code fork()}, а при сбое бросает исключение, которое строит
-     * переданная функция. Третий параметр типа {@code R_X} (новое в Java 27) позволяет
-     * бросать своё {@link UpstreamException} вместо {@code ExecutionException}.</p>
-     *
-     * @param ticker   тикер
-     * @param scenario сценарий
-     * @param clock    секундомер запроса
-     * @return новости из всех источников
-     * @throws InterruptedException если внешний scope отменили (сбой соседа или таймаут)
-     */
-    private List<NewsItem> loadNews(String ticker, ScenarioOptions scenario, RequestClock clock)
-            throws InterruptedException {
-        // Вложенный scope: подзадача «news» сама становится владельцем — получается дерево
-        try (var newsScope = StructuredTaskScope.open(
-                Joiner.<NewsItem, UpstreamException>allSuccessfulOrThrow(StructuredReportService::asNewsFailure),
-                configuration -> configuration.withName("news-" + ticker).withThreadFactory(NEWS_THREADS))) {
-            for (StubProperties.Endpoint source : stubProperties.newsSources()) {
-                newsScope.fork(() -> tracker.track("news:" + source.name(), clock,
-                        () -> client.news(source.name(), source.delay(), ticker, scenario)));
-            }
-            // Если внешний scope отменён, этот поток прерывают и join() бросает InterruptedException;
-            // close() вложенного scope отменит и дождётся источников
-            return newsScope.join();
-        }
-    }
-
-    /**
-     * Превращает исключение упавшего источника новостей в {@link UpstreamException}.
-     *
-     * @param cause исключение подзадачи
-     * @return исключение для {@code join()} вложенного scope
-     */
-    private static UpstreamException asNewsFailure(Throwable cause) {
-        return cause instanceof UpstreamException upstream
-                ? upstream
-                : new UpstreamException("news", String.valueOf(cause.getMessage()), cause);
-    }
-
-    /**
-     * Превращает {@code ExecutionException} из {@code join()} в исключение приложения.
-     *
-     * <p>Причина ({@code getCause()}) — исключение первой упавшей подзадачи или
-     * {@link CancelledByTimeoutException}, если сработал таймаут.</p>
-     *
-     * @param failure исключение из {@code join()}
-     * @return исключение для обработчика ошибок
-     */
-    private RuntimeException translate(ExecutionException failure) {
-        return switch (failure.getCause()) {
-            case CancelledByTimeoutException timeout ->
-                    new ReportTimeoutException(aggregatorProperties.timeout(), timeout);
-            case UpstreamException upstream -> upstream;
-            case null, default -> new UpstreamException("unknown", String.valueOf(failure.getMessage()), failure);
-        };
     }
 }

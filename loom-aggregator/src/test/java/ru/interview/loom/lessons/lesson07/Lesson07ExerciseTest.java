@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import ru.interview.loom.lessons.CallProbe;
+import ru.interview.loom.lessons.InterruptionWatch;
 
 /**
  * Тест задания урока 7. Пока класс {@link TimedAggregator} не написан, тест падает.
@@ -20,7 +21,8 @@ import ru.interview.loom.lessons.CallProbe;
 class Lesson07ExerciseTest {
 
     private final TimedAggregator aggregator = new TimedAggregator();
-    private final CallProbe probe = new CallProbe();
+    private final InterruptionWatch interruptions = new InterruptionWatch();
+    private final CallProbe probe = new CallProbe(interruptions);
 
     @Test
     void collectsResultsInCallOrderAndRunsCallsInParallel() throws Exception {
@@ -47,7 +49,7 @@ class Lesson07ExerciseTest {
 
         Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
         assertThat(elapsed).isLessThan(Duration.ofSeconds(3));
-        assertThat(probe.awaitInterruption(Duration.ofSeconds(2))).as("медленный вызов должен получить прерывание").isTrue();
+        assertThat(interruptions.awaitInterruption(Duration.ofSeconds(2))).as("медленный вызов должен получить прерывание").isTrue();
     }
 
     @Test

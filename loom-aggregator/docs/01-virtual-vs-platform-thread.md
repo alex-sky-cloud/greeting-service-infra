@@ -1,16 +1,26 @@
-# Урок 1. Виртуальный и платформенный поток
+# Урок 1. **virtual thread** и **platform thread**
 
-После урока вы сможете объяснить, чем виртуальный поток отличается от платформенного. Вы узнаете, что такое носитель и что значит смонтировать и размонтировать поток.
+После урока вы сможете объяснить, чем **virtual thread** отличается от **platform thread**. Вы узнаете, что такое **carrier thread** и что значат **mount** и **unmount**.
 
 ## Теория
 
-Поток в Java это объект класса `Thread`. Потоки бывают двух видов. Это платформенные и виртуальные потоки.
+### Два вида потоков
 
-Платформенный поток это тонкая обёртка над потоком операционной системы. Он занимает свой поток ОС на всё время жизни. Поэтому платформенных потоков не может быть больше, чем потоков ОС.
+Поток в Java это объект класса `Thread`. Потоки бывают двух видов.
 
-Виртуальный поток тоже объект `Thread`. Он не привязан к потоку ОС. Узнать вид потока можно методом `isVirtual()`.
+- **platform thread**
+- **virtual thread**
+
+### **platform thread**
+
+**platform thread** это тонкая обёртка над **OS thread**. Он занимает свой **OS thread** на всё время жизни. Поэтому **platform threads** не может быть больше, чем **OS threads**.
+
+### **virtual thread**
+
+**virtual thread** тоже объект `Thread`. Он не привязан к **OS thread**. Узнать вид потока можно методом `isVirtual()`.
 
 ```java
+
 AtomicBoolean seenVirtual = new AtomicBoolean();
 Thread thread = Thread.ofVirtual().start(() -> seenVirtual.set(Thread.currentThread().isVirtual()));
 thread.join();
@@ -18,27 +28,55 @@ thread.join();
 assertThat(seenVirtual).isTrue();
 ```
 
-![Виртуальный поток это объект Thread, который не привязан к потоку ОС](images/lesson01-virtual-thread.png)
+```java
 
-*Виртуальный поток живёт в JVM и не держит поток ОС постоянно.*
+  public static void main(String[] args) throws InterruptedException {
 
+        AtomicBoolean seenVirtual = new AtomicBoolean(false);
 
-Платформенный поток отвечает на тот же вопрос иначе.
+        Thread start = Thread.ofVirtual()
+                .start(
+                        () -> seenVirtual.set(
+                                Thread.currentThread().isVirtual()
+                        )
+                );
+
+        start.join();
+
+        boolean equals = seenVirtual.get();
+        System.out.println(equals);
+    }
+```
+
+![virtual thread это объект Thread, который не привязан к OS thread](images/lesson01-virtual-thread.png)
+
+*Объект **virtual thread** живёт в JVM и не держит **OS thread** постоянно.*
+
+**platform thread** отвечает на тот же вопрос иначе.
 
 ```java
 AtomicBoolean seenVirtual = new AtomicBoolean(true);
+
+// создаем платформенный поток и проверяем, является ли он виртуальным
 Thread thread = Thread.ofPlatform().start(() -> seenVirtual.set(Thread.currentThread().isVirtual()));
 thread.join();
 
-assertThat(seenVirtual).isFalse();
+assertThat(seenVirtual).isFalse(); // seenVirtual будет иметь false, так как поток не является виртуальным
 ```
 
-![Платформенный поток это тонкая обёртка над потоком ОС и занимает его на всё время жизни](images/lesson01-platform-thread.png)
+**Разница** между **методами**:
 
-*Платформенный поток занимает свой поток ОС на всё время жизни.*
+- `ofPlatform()` создаёт обычный поток, за которым стоит отдельный поток ОС.(Последний пример это и показал)
+- `ofVirtual()` создаёт лёгкий поток, которым управляет JVM. Он выполняется на carrier thread, одном из небольшого числа платформенных потоков.
 
 
-Виртуальный поток всегда демон. Это значит, что JVM не ждёт его при выходе. Изменить это нельзя.
+![platform thread это тонкая обёртка над OS thread и занимает его на всё время жизни](images/lesson01-platform-thread.png)
+
+*Объект **platform thread** занимает свой **OS thread** на всё время жизни.*
+
+### **daemon** и имя
+
+**virtual thread** всегда **daemon**. Это значит, что JVM не ждёт его при выходе. Изменить это нельзя.
 
 ```java
 Thread thread = Thread.ofVirtual().unstarted(() -> { });
@@ -47,7 +85,7 @@ assertThat(thread.isDaemon()).isTrue();
 assertThatThrownBy(() -> thread.setDaemon(false)).isInstanceOf(IllegalArgumentException.class);
 ```
 
-У виртуального потока по умолчанию пустое имя. Имя можно задать при создании, это покажет урок 2.
+У **virtual thread** по умолчанию пустое имя. Имя можно задать при создании, это покажет урок 2.
 
 ```java
 Thread thread = Thread.ofVirtual().unstarted(() -> { });
@@ -55,9 +93,11 @@ Thread thread = Thread.ofVirtual().unstarted(() -> { });
 assertThat(thread.getName()).isEmpty();
 ```
 
-Код виртуального потока всё равно выполняется на потоке ОС. Планировщик JDK выбирает для виртуального потока платформенный поток. Это называется смонтировать виртуальный поток. Выбранный платформенный поток называется носителем, по-английски carrier.
+### **mount** и **carrier thread**
 
-Носителями служат потоки пула `ForkJoinPool`. Имя носителя видно в строке `Thread.toString()` после символа `@`.
+Код **virtual thread** всё равно выполняется на **OS thread**. **scheduler** JDK выбирает для **virtual thread** некоторый **platform thread**. Это называется **mount**. Выбранный **platform thread** называется **carrier thread**.
+
+Роль **carrier thread** выполняют потоки из **thread pool** `ForkJoinPool`. Имя **carrier thread** видно в строке `Thread.toString()` после символа `@`.
 
 ```java
 AtomicReference<String> description = new AtomicReference<>();
@@ -69,7 +109,9 @@ assertThat(description.get()).startsWith("VirtualThread[").contains("@ForkJoinPo
 
 Формат этой строки не входит в контракт Java. В новых версиях он может измениться. Поэтому не стройте на нём программу и используйте его только для наблюдения.
 
-Носителей мало, а виртуальных потоков может быть очень много. Поэтому тысяча виртуальных потоков делит между собой небольшое число носителей.
+### Много **virtual threads** на немногих **carrier threads**
+
+**carrier threads** мало, а **virtual threads** может быть очень много. Поэтому тысяча **virtual threads** делит между собой небольшое число **carrier threads**.
 
 ```java
 for (int index = 0; index < threadCount; index++) {
@@ -82,14 +124,15 @@ for (int index = 0; index < threadCount; index++) {
 assertThat(carriers).isNotEmpty().hasSizeLessThan(threadCount);
 ```
 
-![Тысяча виртуальных потоков делит небольшое число носителей из пула ForkJoinPool](images/lesson01-carriers-forkjoinpool.png)
+![Тысяча virtual threads делит небольшое число carrier threads из thread pool ForkJoinPool](images/lesson01-carriers-forkjoinpool.png)
 
-*Носителями служат платформенные потоки пула ForkJoinPool.*
+*Роль **carrier thread** выполняют **platform threads** из `ForkJoinPool`.*
 
+### **unmount** при **blocking**
 
-Когда виртуальный поток блокируется, например в `sleep`, он отцепляется от носителя. Это называется размонтировать поток. Носитель сразу освобождается и берёт другой виртуальный поток.
+Когда **virtual thread** оказывается в **blocking**, например в `sleep`, он выполняет **unmount**. **carrier thread** сразу освобождается и берёт другой **virtual thread**.
 
-Снаружи спящий виртуальный поток выглядит как обычный поток в состоянии `TIMED_WAITING`.
+Снаружи спящий **virtual thread** выглядит как обычный поток в состоянии `TIMED_WAITING`.
 
 ```java
 Thread sleeper = Thread.ofVirtual().start(() -> {
@@ -104,20 +147,29 @@ Thread.sleep(Duration.ofMillis(200));
 assertThat(sleeper.getState()).isEqualTo(Thread.State.TIMED_WAITING);
 ```
 
-![При блокировке виртуальный поток размонтируется, а его стек уходит в кучу](images/lesson01-unmount-heap-stack.png)
+![При blocking virtual thread выполняет unmount, а его stack уходит в heap](images/lesson01-unmount-heap-stack.png)
 
-*Спящий виртуальный поток отпускает носитель, а стек хранится в куче.*
+*Спящий **virtual thread** освобождает **carrier thread**, а **stack** хранится в **heap**.*
 
+Освобождение **carrier thread** во время сна покажет урок 3 по времени выполнения.
 
-Освобождение носителя во время сна покажет урок 3 по времени выполнения.
+### Когда **virtual threads** уместны
 
-Виртуальные потоки не работают быстрее платформенных. Они дают масштаб, а не скорость. Они подходят для задач, которые в основном ждут. Для долгих вычислений на процессоре они не нужны.
+**virtual threads** не работают быстрее **platform threads**. Они дают масштаб, а не скорость. Они подходят для задач, которые в основном ждут. Для долгих вычислений на процессоре они не нужны.
+
+## Выводы
+
+- **platform thread** занимает свой **OS thread** на всё время жизни.
+- **virtual thread** не привязан к **OS thread**. Он выполняется на **OS thread** только после **mount** на **carrier thread**.
+- **carrier threads** это **platform threads** из `ForkJoinPool`. Их мало, а **virtual threads** может быть очень много.
+- При **blocking** происходит **unmount**, и **carrier thread** берёт другой **virtual thread**.
+- **virtual threads** дают масштаб для задач, которые ждут. Они не ускоряют долгие вычисления на процессоре.
 
 ## Ссылки
 
 - [JEP 444, Virtual Threads](https://openjdk.org/jeps/444)
 - [Javadoc класса Thread](https://docs.oracle.com/en/java/javase/27/docs/api/java.base/java/lang/Thread.html)
-- [Руководство Oracle по виртуальным потокам](https://docs.oracle.com/en/java/javase/27/core/virtual-threads.html)
+- [Руководство Oracle по virtual threads](https://docs.oracle.com/en/java/javase/27/core/virtual-threads.html)
 
 ## Пример в тестах
 
@@ -126,10 +178,10 @@ assertThat(sleeper.getState()).isEqualTo(Thread.State.TIMED_WAITING);
 Каждый тест из этого класса показывает один тезис. Сверху вниз они идут в таком порядке.
 
 1. `virtualThreadKnowsThatItIsVirtual` и `platformThreadKnowsThatItIsNotVirtual` показывают ответ `isVirtual()`.
-2. `virtualThreadIsAlwaysDaemon` показывает, что виртуальный поток всегда демон.
+2. `virtualThreadIsAlwaysDaemon` показывает, что **virtual thread** всегда **daemon**.
 3. `virtualThreadHasEmptyNameByDefault` показывает пустое имя.
-4. `runningVirtualThreadIsMountedOnCarrier` показывает носитель в строке потока.
-5. `manyVirtualThreadsShareFewCarriers` показывает, что носителей меньше, чем потоков.
+4. `runningVirtualThreadIsMountedOnCarrier` показывает **carrier thread** в строке потока.
+5. `manyVirtualThreadsShareFewCarriers` показывает, что **carrier threads** меньше, чем потоков.
 6. `sleepingVirtualThreadIsJustTimedWaiting` показывает состояние спящего потока.
 
 Запуск примеров в командной строке Windows.
@@ -146,11 +198,11 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson01.examples.Lesson01Ex
 
 Нужно написать класс `ThreadKindProbe`. Заготовка лежит в `src/main/java/ru/interview/loom/lessons/lesson01/ThreadKindProbe.java`. Каждый метод заготовки сейчас бросает `UnsupportedOperationException("TODO")`.
 
-Метод `isVirtualInside` принимает строитель потока. Он запускает поток из строителя. Он возвращает то, что поток увидел через `Thread.currentThread().isVirtual()`.
+Метод `isVirtualInside` принимает **builder** потока. Он запускает поток из **builder**. Он возвращает то, что поток увидел через `Thread.currentThread().isVirtual()`.
 
 Метод `isDaemonInside` делает то же самое для `isDaemon()`.
 
-Метод `carrierNameInsideVirtualThread` запускает виртуальный поток. Он возвращает имя носителя из строки `Thread.currentThread().toString()`. Имя стоит после символа `@`.
+Метод `carrierNameInsideVirtualThread` запускает **virtual thread**. Он возвращает имя **carrier thread** из строки `Thread.currentThread().toString()`. Имя стоит после символа `@`.
 
 Ответ появляется в запущенном потоке, а метод должен вернуть его в основной поток. Для этого подойдёт `AtomicBoolean` или `AtomicReference`. Перед возвратом нужно дождаться потока методом `join()`.
 

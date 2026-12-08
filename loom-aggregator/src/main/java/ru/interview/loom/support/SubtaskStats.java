@@ -3,6 +3,7 @@ package ru.interview.loom.support;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
+
 import org.springframework.stereotype.Component;
 
 /**
@@ -19,11 +20,17 @@ public class SubtaskStats {
      * Исход подзадачи.
      */
     public enum Outcome {
-        /** Подзадача вернула результат. */
+        /**
+         * Подзадача вернула результат.
+         */
         SUCCESS,
-        /** Подзадача упала с ошибкой внешнего сервиса. */
+        /**
+         * Подзадача упала с ошибкой внешнего сервиса.
+         */
         FAILED,
-        /** Подзадачу прервали (interrupt): scope отменён или истёк таймаут. */
+        /**
+         * Подзадачу прервали (interrupt): scope отменён или истёк таймаут.
+         */
         CANCELLED
     }
 
@@ -42,7 +49,10 @@ public class SubtaskStats {
      * @param outcome исход
      */
     public void record(String service, Outcome outcome) {
-        counters.computeIfAbsent(key(service, outcome), ignored -> new LongAdder()).increment();
+        counters.computeIfAbsent(
+                        key(service, outcome), ignored -> new LongAdder()
+                )
+                .increment();
     }
 
     /**

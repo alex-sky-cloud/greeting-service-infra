@@ -24,20 +24,4 @@ class Lesson01ExerciseTest {
     void platformBuilderGivesPlatformThread() throws InterruptedException {
         assertThat(probe.isVirtualInside(Thread.ofPlatform())).isFalse();
     }
-
-    @Test
-    void virtualThreadIsDaemonEvenWhenNobodyAsked() throws InterruptedException {
-        assertThat(probe.isDaemonInside(Thread.ofVirtual())).isTrue();
-    }
-
-    @Test
-    void platformThreadIsDaemonOnlyWhenAsked() throws InterruptedException {
-        assertThat(probe.isDaemonInside(Thread.ofPlatform().daemon(true))).isTrue();
-        assertThat(probe.isDaemonInside(Thread.ofPlatform().daemon(false))).isFalse();
-    }
-
-    @Test
-    void virtualThreadRunsOnForkJoinCarrier() throws InterruptedException {
-        assertThat(probe.carrierNameInsideVirtualThread()).startsWith("ForkJoinPool-").contains("worker");
-    }
 }

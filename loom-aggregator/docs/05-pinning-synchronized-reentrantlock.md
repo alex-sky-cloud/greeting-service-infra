@@ -1,18 +1,27 @@
-# Урок 5. Закрепление потока, synchronized и ReentrantLock
+# Урок 5. **pinning**, `synchronized` и `ReentrantLock`
 
-После урока вы сможете объяснить, что такое закрепление виртуального потока, и скажете, когда `synchronized` ещё вредит, а когда уже безопасен.
+После урока вы сможете объяснить, что такое **pinning** у **virtual thread**, и скажете, когда `synchronized` ещё вредит, а когда уже безопасен.
 
 ## Теория
 
-Виртуальный поток должен отцепляться от носителя, когда блокируется. Закрепление, по-английски pinning, это ситуация, когда поток не может отцепиться. Он держит носитель, пока блокирован. Тогда носитель простаивает, а другие виртуальные потоки ждут.
+### Что такое **pinning**
 
-Одно закрепление не ломает программу. Но много долгих закреплений убивают масштаб. В худшем случае все носители заняты закреплёнными потоками, и ничто не работает.
+**virtual thread** должен выполнять **unmount**, когда оказывается в **blocking**. **pinning** это ситуация, когда поток не может выполнить **unmount**. Он держит **carrier thread**, пока находится в **blocking**. Тогда **carrier thread** простаивает, а другие **virtual threads** ждут.
 
-До Java 24 главной причиной закрепления был `synchronized`. Поток внутри `synchronized` держал носитель, потому что JVM помнила владельца монитора как платформенный поток. Размонтировать поток значило потерять взаимное исключение.
+Один случай **pinning** не ломает программу. Но много долгих случаев **pinning** убивают масштаб. В худшем случае все **carrier threads** заняты потоками в состоянии **pinning**, и ничто не работает.
 
-Начиная с Java 24 это не так. JEP 491 изменил реализацию `synchronized`. Теперь виртуальный поток может отцепиться внутри `synchronized`, при ожидании монитора и в `Object.wait()`.
+### `synchronized` до Java 24
 
-Проверим это. Проверка идёт в отдельной JVM, где задан ровно один носитель. Четыре виртуальных потока спят по триста миллисекунд, каждый внутри своего `synchronized`. Если потоки закреплены, они спят по очереди, и всё занимает около 1200 миллисекунд. Если не закреплены, они спят вместе, и хватает 300 миллисекунд.
+До Java 24 главной причиной **pinning** был `synchronized`. Поток внутри `synchronized` держал **carrier thread**, потому что JVM помнила владельца **monitor** как **platform thread**. **unmount** в этот момент значил бы потерять взаимное исключение.
+
+Начиная с Java 24 это не так. JEP 491 изменил реализацию `synchronized`. Теперь **virtual thread** может выполнить **unmount** внутри `synchronized`, при ожидании **monitor** и в `Object.wait()`.
+
+### Проверка на одном **carrier thread**
+
+Проверим это. Проверка идёт в отдельной JVM, где задан ровно один **carrier thread**. Четыре **virtual threads** спят по триста миллисекунд, каждый внутри своего `synchronized`.
+
+- Если потоки в состоянии **pinning**, они спят по очереди, и всё занимает около 1200 миллисекунд.
+- Если **pinning** нет, они спят вместе, и хватает 300 миллисекунд.
 
 ```java
 Duration elapsed = SingleCarrierRunner.run("synchronized");
@@ -26,16 +35,17 @@ if (Runtime.version().feature() >= 24) {
 }
 ```
 
-![До Java 24 виртуальный поток внутри synchronized закреплён на носителе, с Java 24 он отпускает носитель](images/lesson05-synchronized-pinning.png)
+![До Java 24 virtual thread внутри synchronized находится в pinning на carrier thread, с Java 24 он освобождает carrier thread](images/lesson05-synchronized-pinning.png)
 
-*До Java 24 поток внутри synchronized держал носитель. С Java 24 он отпускает носитель.*
-
+*До Java 24 поток внутри `synchronized` держал **carrier thread**. С Java 24 он освобождает **carrier thread**.*
 
 Тест ведёт себя по версии Java. На Java 27 сработает первая ветка. Вторая ветка описывает версии до Java 24. Её проверили вручную на JDK 21, там проба показала около 1200 миллисекунд.
 
-Отдельная JVM нужна потому, что размер планировщика виртуальных потоков задают системные свойства `jdk.virtualThreadScheduler.parallelism` и `jdk.virtualThreadScheduler.maxPoolSize`. Они читаются при старте, и в уже запущенных тестах их не поменять. Помощник `SingleCarrierRunner` запускает программу `PinProbe` из `src/test/resources/lessons/lesson05`.
+Отдельная JVM нужна потому, что размер **scheduler** для **virtual threads** задают системные свойства `jdk.virtualThreadScheduler.parallelism` и `jdk.virtualThreadScheduler.maxPoolSize`. Они читаются при старте, и в уже запущенных тестах их не поменять. Помощник `SingleCarrierRunner` запускает программу `PinProbe` из `src/test/resources/lessons/lesson05`.
 
-Ожидание на `ReentrantLock` не закрепляет поток ни в одной версии Java с виртуальными потоками. Поток, который ждёт замок или спит внутри замка, отцепляется от носителя. Та же проба с замком укладывается в триста миллисекунд всегда.
+### `ReentrantLock` не вызывает **pinning**
+
+Ожидание на `ReentrantLock` не вызывает **pinning** ни в одной версии Java с **virtual threads**. Поток, который ждёт **lock** или спит внутри **lock**, выполняет **unmount**. Та же проба с **lock** укладывается в триста миллисекунд всегда.
 
 ```java
 Duration elapsed = SingleCarrierRunner.run("lock");
@@ -44,12 +54,13 @@ Duration elapsed = SingleCarrierRunner.run("lock");
 assertThat(elapsed).isLessThan(Duration.ofMillis(900));
 ```
 
-![Ожидание на ReentrantLock не закрепляет виртуальный поток ни в одной версии Java](images/lesson05-reentrantlock.png)
+![Ожидание на ReentrantLock не вызывает pinning у virtual thread ни в одной версии Java](images/lesson05-reentrantlock.png)
 
-*Ожидание на ReentrantLock не закрепляет поток ни в одной версии Java с виртуальными потоками.*
+*Ожидание на `ReentrantLock` не вызывает **pinning** ни в одной версии Java с **virtual threads**.*
 
+### Корректность счётчика
 
-Корректность у обоих способов одинаковая. Сто виртуальных потоков по тысяче раз увеличивают счётчик, и результат точный.
+Корректность у обоих способов одинаковая. Сто **virtual threads** по тысяче раз увеличивают счётчик, и результат точный.
 
 ```java
 Object monitor = new Object();
@@ -62,7 +73,7 @@ runInVirtualThreads(100, 1_000, () -> {
 assertThat(plainCounter).isEqualTo(100_000L);
 ```
 
-С замком код длиннее. Замок нужно освобождать в `finally`.
+С **lock** код длиннее. **lock** нужно освобождать в `finally`.
 
 ```java
 runInVirtualThreads(100, 1_000, () -> {
@@ -77,7 +88,9 @@ runInVirtualThreads(100, 1_000, () -> {
 assertThat(guardedCounter).isEqualTo(100_000L);
 ```
 
-У `ReentrantLock` есть возможности, которых нет у `synchronized`. Например, можно ждать замок ограниченное время.
+### Гибкость `ReentrantLock`
+
+У `ReentrantLock` есть возможности, которых нет у `synchronized`. Например, можно ждать **lock** ограниченное время.
 
 ```java
 ReentrantLock lock = new ReentrantLock();
@@ -89,19 +102,41 @@ acquiredByOther[0] = lock.tryLock(100, TimeUnit.MILLISECONDS);
 assertThat(acquiredByOther[0]).isFalse();
 ```
 
-Какой способ выбирать? JEP 491 даёт совет. Пишите `synchronized`, пока его хватает, потому что с ним проще и меньше ошибок. Берите `ReentrantLock`, когда нужна гибкость, например таймаут, прерываемое ожидание или условия. В любом случае не выполняйте блокирующие операции под замком, если можно обойтись.
+### Какой способ выбирать
 
-Если проект работает на Java от 21 до 23, поступайте осторожнее. Блокирующий вызов внутри `synchronized` закрепляет поток. Там лучше заменить `synchronized` на `ReentrantLock`. Проект loom-aggregator работает на Java 27, поэтому для него эта замена не обязательна.
+Какой способ выбирать? JEP 491 даёт совет.
 
-Закрепление не исчезло совсем. По тексту JEP 491 остаются случаи, не связанные с `synchronized`. Поток закреплён, если он вызвал `native` метод или внешнюю функцию, а та вернулась в Java и там заблокировалась. Поток закреплён при блокировке внутри статического инициализатора класса и при ожидании инициализации класса другим потоком.
+- Пишите `synchronized`, пока его хватает, потому что с ним проще и меньше ошибок.
+- Берите `ReentrantLock`, когда нужна гибкость, например **timeout**, ожидание с **interrupt** или условия.
+- В любом случае не выполняйте **blocking** операции под **lock**, если можно обойтись.
 
-Диагностика тоже изменилась. Событие JFR `jdk.VirtualThreadPinned` осталось и показывает причину закрепления. Системное свойство `jdk.tracePinnedThreads` из Java 21 в Java 24 убрали, и его значение больше ни на что не влияет.
+Если проект работает на Java от 21 до 23, поступайте осторожнее. **blocking** вызов внутри `synchronized` вызывает **pinning**. Там лучше заменить `synchronized` на `ReentrantLock`. Проект loom-aggregator работает на Java 27, поэтому для него эта замена не обязательна.
+
+### Оставшиеся случаи **pinning**
+
+**pinning** не исчезло совсем. По тексту JEP 491 остаются случаи, не связанные с `synchronized`.
+
+- Поток находится в **pinning**, если он вызвал `native` метод или внешнюю функцию, а та вернулась в Java и там вошла в **blocking**.
+- Поток находится в **pinning** при **blocking** внутри статического инициализатора класса и при ожидании инициализации класса другим потоком.
+
+Диагностика тоже изменилась.
+
+- Событие JFR `jdk.VirtualThreadPinned` осталось и показывает причину **pinning**.
+- Системное свойство `jdk.tracePinnedThreads` из Java 21 в Java 24 убрали, и его значение больше ни на что не влияет.
+
+## Выводы
+
+- **pinning** это ситуация, когда **virtual thread** не может выполнить **unmount** и держит **carrier thread**.
+- До Java 24 `synchronized` был главной причиной **pinning**. С Java 24 это исправил JEP 491.
+- `ReentrantLock` не вызывает **pinning** ни в одной версии Java с **virtual threads**.
+- Пока хватает обычного взаимного исключения, берите `synchronized`. `ReentrantLock` нужен, когда требуется гибкость.
+- На Java от 21 до 23 **blocking** внутри `synchronized` по-прежнему вызывает **pinning**. Случаи с `native` кодом и инициализацией класса остаются и дальше.
 
 ## Ссылки
 
 - [JEP 491, Synchronize Virtual Threads without Pinning, Java 24](https://openjdk.org/jeps/491)
 - [JEP 444, Virtual Threads](https://openjdk.org/jeps/444)
-- [Руководство Oracle, раздел о планировании и закреплении](https://docs.oracle.com/en/java/javase/27/core/virtual-threads.html)
+- [Руководство Oracle, раздел о scheduler и pinning](https://docs.oracle.com/en/java/javase/27/core/virtual-threads.html)
 - [Javadoc класса ReentrantLock](https://docs.oracle.com/en/java/javase/27/docs/api/java.base/java/util/concurrent/locks/ReentrantLock.html)
 
 ## Пример в тестах
@@ -124,11 +159,11 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson05.examples.Lesson05Ex
 
 В классе должно быть поле типа `ReentrantLock`. Методы со словом `synchronized` в классе не нужны.
 
-Метод `incrementWithSlowStep` берёт замок, спит заданное время, увеличивает счётчик на единицу и отпускает замок.
+Метод `incrementWithSlowStep` берёт **lock**, спит заданное время, увеличивает счётчик на единицу и отпускает **lock**.
 
-Метод `tryIncrement` ждёт замок не дольше заданного времени. Если замок получен, он увеличивает счётчик и возвращает `true`. Если время вышло, он возвращает `false` и счётчик не меняет.
+Метод `tryIncrement` ждёт **lock** не дольше заданного времени. Если **lock** получен, он увеличивает счётчик и возвращает `true`. Если время вышло, он возвращает `false` и счётчик не меняет.
 
-Метод `holdLock` берёт замок, выполняет переданный код и отпускает замок. Тест использует его, чтобы удержать замок и проверить `tryIncrement`.
+Метод `holdLock` берёт **lock**, выполняет переданный код и отпускает **lock**. Тест использует его, чтобы удержать **lock** и проверить `tryIncrement`.
 
 Метод `value` возвращает значение счётчика.
 

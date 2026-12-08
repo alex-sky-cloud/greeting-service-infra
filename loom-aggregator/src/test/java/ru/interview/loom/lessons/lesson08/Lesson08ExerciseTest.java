@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import ru.interview.loom.lessons.CallProbe;
+import ru.interview.loom.lessons.InterruptionWatch;
 
 /**
  * Тест задания урока 8. Пока класс {@link FailFastAggregator} не написан, тест падает.
@@ -20,7 +21,8 @@ import ru.interview.loom.lessons.CallProbe;
 class Lesson08ExerciseTest {
 
     private final FailFastAggregator aggregator = new FailFastAggregator();
-    private final CallProbe probe = new CallProbe();
+    private final InterruptionWatch interruptions = new InterruptionWatch();
+    private final CallProbe probe = new CallProbe(interruptions);
 
     @Test
     void collectsResultsInCallOrder() throws Exception {
@@ -45,7 +47,7 @@ class Lesson08ExerciseTest {
 
         Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
         assertThat(elapsed).as("ошибка должна прийти сразу, а не после медленных вызовов").isLessThan(Duration.ofSeconds(3));
-        assertThat(probe.awaitInterruption(Duration.ofSeconds(2))).as("медленные вызовы должны получить прерывание").isTrue();
+        assertThat(interruptions.awaitInterruption(Duration.ofSeconds(2))).as("медленные вызовы должны получить прерывание").isTrue();
     }
 
     @Test
