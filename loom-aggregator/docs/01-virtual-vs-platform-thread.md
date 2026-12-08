@@ -227,6 +227,48 @@ getState():     TIMED_WAITING
 
 Номер потока и имя **carrier thread** в строке зависят от запуска.
 
+---
+
+- **Планировщик** `virtual thread` в JDK — это отдельный **ForkJoinPool**. 
+  - Его **parallelism** по умолчанию равен `Runtime.getRuntime().availableProcessors()`. 
+  - На этой машине метод вернул 8, поэтому 1000 `virtual thread` расположились на 8 **carrier thread**.
+
+ - Это число задаётся `системным свойством` **JVM**. В `IntelliJ IDEA` его пишут в `VM options` конфигурации запуска, так же как `-Dfile.encoding`:
+
+```shell
+
+
+-Djdk.virtualThreadScheduler.parallelism=4
+
+```
+
+**Потолок пула** — другое системное свойство, его тоже пишут в **VM options**:
+
+```shell
+
+-Djdk.virtualThreadScheduler.maxPoolSize=256
+```
+
+`Без указанных` выше свойства, JDK сам ставит **parallelism** по числу процессоров:
+   - **maxPoolSize** он считает как **max**(parallelism, 256). 
+
+Считается так: 
+
+```shell
+max(8, 256) = 256
+
+```
+
+`8 < 256`, поэтому потолок **потоков-носителей** — 256. 
+- Планировщик хочет ё8 carrier threadё, но при нужде может создать ещё, **пока** не упрётся в **256**.
+
+
+ - При восьми процессорах цель — `8 carrier thread`
+ - `maxPoolSize` **ограничивает** число **carrier thread**. **Без** `VM options` это 256 потоков-носителей.
+
+---
+
+
 **Выводы**
 
 - У потока шесть состояний: **NEW**, **RUNNABLE**, **BLOCKED**, **WAITING**, **TIMED_WAITING** и **TERMINATED**.
@@ -393,12 +435,12 @@ public static void main(String[] args) {
   -  **Mount** простыми словами означает вот что:
      - Когда Код (выполняемая задача) выполняется на **virtual thread**, то этот **виртуальный поток** сидит на **carrier thread**. 
      - Это и есть состояние **mount**. 
-     - Когда **lambda** закончилась, поток слезает с **carrier thread**. 
-     - Поэтому имя **carrier thread** можно увидеть только изнутри **lambda**, через `Thread.currentThread()`.
+     - Когда задача потока закончилась (сама задача пишется через **lambda** интерфейса **Runnable**, который имеет метод run()) закончилась, поток слезает с **carrier thread**. 
+     - Поэтому имя **carrier thread** можно увидеть только изнутри тела **lambda** (см. пример ниже), через `Thread.currentThread()`.
  - Выбранный **platform thread** называется **carrier thread**.
 
 
-**Virtual thread** может **unmount** (размонтирован) не только после конца lambda (см. Пример ниже), но и во время её выполнения — например, когда ждёт **I/O**. 
+**Virtual thread** может **unmount** (размонтирован) не только после конца тела **lambda** (см. Пример ниже), но и во время её выполнения — например, когда ждёт **I/O**. 
   - Тогда **carrier** освобождается для другой задачи; 
   - когда I/O готов (запрошенные данные например из БД) для ожидающего виртуального потока, **virtual thread** снова **mount** (будет смонтирован), но возможно уже на другой **carrier**.
 
@@ -437,23 +479,42 @@ after join: VirtualThread[#26,Virtual-study]/terminated
 Формат этой строки не входит в контракт Java. В новых версиях он может измениться. Поэтому не стройте на нём программу и используйте его только для наблюдения.
 
 <a id="lesson01-mnogo-virtual-threads-na-nemnogikh-carrier-threads"></a>
-### Много **virtual threads** на немногих **carrier threads**
+### Много `virtual threads` на немногих `carrier threads`
 
-**carrier threads** мало, а **virtual threads** может быть очень много. Поэтому тысяча **virtual threads** делит между собой небольшое число **carrier threads**.
+Количество **carrier threads** создается в пределах ресурсов ОС, а вот **virtual threads** может быть очень много. 
+ - Поэтому тысяча **virtual threads** делит между собой небольшое число **carrier threads**.
 
 ```java
+
 public static void main(String[] args) throws InterruptedException {
+    
     int threadCount = 1_000;
-    List<Thread> threads = new ArrayList<>();
+
+    List<Thread> threads = new ArrayList<>(threadCount);
+
     Set<String> carriers = ConcurrentHashMap.newKeySet();
 
-    for (int index = 0; index < threadCount; index++) {
-        threads.add(Thread.ofVirtual().start(() -> {
-            String description = Thread.currentThread().toString();
-            carriers.add(description.substring(description.indexOf('@') + 1));
-        }));
+    for (int i = 0; i < threadCount; i++) {
+
+        threads.add(
+                Thread.ofVirtual()
+                        .start(
+                                () -> {
+                                    String nameCarrierThread = Thread.currentThread().toString();
+                                    carriers.add(
+                                            nameCarrierThread.substring(
+                                                    //+ 1 сдвигает начало подстроки на один символ вправо, чтобы в результат не попал символ '@'
+                                                    ( nameCarrierThread.indexOf('@') + 1)
+                                            )
+                                    );
+                                }
+                        )
+        );
     }
-    for (Thread thread : threads) {
+
+    for(Thread thread : threads) {
+        // Заставляет поток main ждать завершения каждого виртуального потока,
+        // чтобы main не закончился раньше, чем виртуальные потоки добавят carrier в коллекцию carriers
         thread.join();
     }
 
@@ -466,21 +527,23 @@ public static void main(String[] args) throws InterruptedException {
 Вывод:
 
 ```text
+
 virtual threads: 1000
 carrier threads: 8
 carrier threads меньше, чем virtual threads: true
 ```
 
-Номер и число carrier threads зависят от машины и запуска.
+Номер и число **carrier threads** зависят от ОС, на которой произошел запуск виртуальных потоков.
 
 ![Тысяча virtual threads делит небольшое число carrier threads из thread pool ForkJoinPool](images/lesson01-carriers-forkjoinpool.png)
 
 *Роль **carrier thread** выполняют **platform threads** из `ForkJoinPool`.*
 
 <a id="lesson01-unmount-pri-blocking"></a>
-### **unmount** при **blocking**
+### `unmount` при `blocking`
 
-Когда **virtual thread** оказывается в **blocking**, например в `sleep`, он выполняет **unmount**. **carrier thread** сразу освобождается и берёт другой **virtual thread**.
+Когда **virtual thread** оказывается в **blocking**, например в `sleep`, он выполняет **unmount**. 
+ - **carrier thread** сразу освобождается и берёт другой **virtual thread**.
 
 Снаружи спящий **virtual thread** выглядит как обычный поток в состоянии `TIMED_WAITING`.
 

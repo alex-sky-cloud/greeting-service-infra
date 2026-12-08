@@ -68,7 +68,9 @@ tasks.register('exerciseTest', Test) {
     }
 }
 
-tasks.named('bootRun') {
+// JavaExec: bootRun и зелёная кнопка у main() через Gradle.
+// Без stdout.encoding JVM на Windows пишет System.out в Cp1251, а консоль IDEA ждёт UTF-8.
+tasks.withType(JavaExec).configureEach {
     jvmArgs '--enable-preview',
             '-Dfile.encoding=UTF-8',
             '-Dstdout.encoding=UTF-8',
