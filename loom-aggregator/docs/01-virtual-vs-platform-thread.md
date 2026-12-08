@@ -99,22 +99,48 @@ public static void main(String[] args) throws InterruptedException {
 Вывод:
 
 ```text
-
 до start():    NEW
 после start(): RUNNABLE
 после join():  TERMINATED
 повторный start(): IllegalThreadStateException
-
 ```
 
-Перед проверкой состояния пример ждёт `100 миллисекунд`. 
- - За это время поток успевает перейти в нужное состояние. Поэтому вывод не зависит от запуска.
+Перед проверкой состояния пример ждёт `100 миллисекунд`. За это время `поток` успевает перейти в нужное состояние. Поэтому вывод не зависит от запуска.
 
 Состояние **TIMED_WAITING** видно у потока внутри `sleep`.
 
 ```java
 
 public static void main(String[] args) throws InterruptedException {
+    Thread sleeper = Thread.ofPlatform().start(() -> {
+        try {
+            Thread.sleep(10_000);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    });
+
+    Thread.sleep(100);
+    System.out.println("внутри sleep: " + sleeper.getState());
+    sleeper.interrupt();
+    sleeper.join();
+    System.out.println("после join(): " + sleeper.getState());
+}
+
+```
+
+Вывод:
+
+```text
+внутри sleep: TIMED_WAITING
+после join(): TERMINATED
+```
+
+Состояние **BLOCKED** видно у потока, который ждёт **monitor** чужого `synchronized`.
+
+```java
+
+   public static void main(String[] args) throws InterruptedException {
     Object monitor = new Object();
     Thread holder = Thread.ofPlatform().start(() -> {
         synchronized (monitor) { // поток `holder` захватил монитор
@@ -138,44 +164,6 @@ public static void main(String[] args) throws InterruptedException {
     // join() ниже нужен, чтобы main не завершился раньше waiter
     // и его более поздний вывод тоже попал в консоль,
     // показывая порядок состояний потока waiter.
-    System.out.println("waiter ждёт monitor: " + waiter.getState());
-
-    holder.interrupt();
-    holder.join();
-    waiter.join();
-}
-
-```
-
-Вывод:
-
-```text
-внутри sleep: TIMED_WAITING
-после join(): TERMINATED
-```
-
-Состояние **BLOCKED** видно у потока, который ждёт **monitor** чужого `synchronized`.
-
-```java
-public static void main(String[] args) throws InterruptedException {
-    Object monitor = new Object();
-    Thread holder = Thread.ofPlatform().start(() -> {
-        synchronized (monitor) {
-            try {
-                Thread.sleep(10_000);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
-    });
-    Thread.sleep(100);
-
-    Thread waiter = Thread.ofPlatform().start(() -> {
-        synchronized (monitor) {
-            System.out.println("waiter вошёл в synchronized");
-        }
-    });
-    Thread.sleep(100);
     System.out.println("waiter ждёт monitor: " + waiter.getState());
 
     holder.interrupt();
