@@ -389,9 +389,9 @@ public static void main(String[] args) {
  - **scheduler** JDK выбирает для **virtual thread** некоторый **platform thread**. 
    - **планировщик виртуальных потоков** JDK, работает поверх планировщика ОС: 
      - JDK решает, на какой **platform thread**, посадить **virtual thread** , а ОС затем планирует сами **platform threads** на ядра CPU.
- - Это называется **mount**. 
+
   -  **Mount** простыми словами означает вот что:
-     - Пока код твоей **lambda** работает, **virtual thread** сидит на **carrier thread**. 
+     - Когда Код (выполняемая задача) выполняется на **virtual thread**, то этот **виртуальный поток** сидит на **carrier thread**. 
      - Это и есть состояние **mount**. 
      - Когда **lambda** закончилась, поток слезает с **carrier thread**. 
      - Поэтому имя **carrier thread** можно увидеть только изнутри **lambda**, через `Thread.currentThread()`.
