@@ -72,6 +72,16 @@ assertThat(seenVirtual).isFalse(); // seenVirtual будет иметь false, �
 
 ![platform thread это тонкая обёртка над OS thread и занимает его на всё время жизни](images/lesson01-platform-thread.png)
 
+
+- Фраза **platform thread не может быть больше, чем OS thread** не запрещает создать 20, 30 или 40 потоков.
+    - Она говорит про соответствие один к одному.
+    - Каждый живой platform thread занимает свой kernel thread на всё время жизни.
+    - Создали 40 — операционная система держит 40.
+    - Сотни тысяч уже обычно не получатся: у каждого OS thread большой стек и другие ресурсы ядра, процесс упрётся в лимит ОС.
+    - Сорок потоков для ОС — нормальная величина. Этот потолок не равен числу ядер процессора. Ядра одни и те же, а OS thread планировщик просто по очереди на них переключает.
+
+
+
 *Объект **platform thread** занимает свой **OS thread** на всё время жизни.*
 
 ### **daemon** и имя
@@ -79,6 +89,7 @@ assertThat(seenVirtual).isFalse(); // seenVirtual будет иметь false, �
 **virtual thread** всегда **daemon**. Это значит, что JVM не ждёт его при выходе. Изменить это нельзя.
 
 ```java
+
 Thread thread = Thread.ofVirtual().unstarted(() -> { });
 
 assertThat(thread.isDaemon()).isTrue();
@@ -88,7 +99,9 @@ assertThatThrownBy(() -> thread.setDaemon(false)).isInstanceOf(IllegalArgumentEx
 У **virtual thread** по умолчанию пустое имя. Имя можно задать при создании, это покажет урок 2.
 
 ```java
-Thread thread = Thread.ofVirtual().unstarted(() -> { });
+Thread thread = Thread.ofVirtual().unstarted(() -> { }); // `unstarted(...)` создаёт виртуальный поток, но не запускает его: объект
+
+// чтобы запустить, нужно будет вызвать метод start(); `unstarted` создаёт сам поток с уже переданной задачей, но пока не запускает его. То есть - это отложенный запуск
 
 assertThat(thread.getName()).isEmpty();
 ```
