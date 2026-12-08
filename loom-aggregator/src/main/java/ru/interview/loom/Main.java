@@ -6,18 +6,16 @@ public class Main {
 
     public static void main(String[] args) throws InterruptedException {
 
-        AtomicBoolean seenVirtual = new AtomicBoolean(false);
-
-        Thread start = Thread.ofPlatform()
-                .start(
-                        () -> seenVirtual.set(
-                                Thread.currentThread().isVirtual()
-                        )
+        Thread studyThread = Thread.ofVirtual()
+                .name("Virtual-study")
+                .start(() -> {
+                            System.out.println("getName() carrier Thread:  " + Thread.currentThread().getName());
+                            System.out.println("name of virtualThread: " + Thread.currentThread());
+                        }
                 );
 
-        start.join();
+        studyThread.join();
 
-        boolean equals = seenVirtual.get();
-        System.out.println(equals);
+        System.out.println("after join: " + studyThread);
     }
 }

@@ -13,7 +13,7 @@
 
 ### **platform thread**
 
-**platform thread** это тонкая обёртка над **OS thread**. Он занимает свой **OS thread** на всё время жизни. Поэтому **platform threads** не может быть больше, чем **OS threads**.
+**platform thread** это тонкая обёртка над **OS thread**. Он занимает свой **OS thread** на всё время жизни. Поэтому каждый **platform thread** имеет свой **OS thread**.
 
 ### **virtual thread**
 
@@ -73,8 +73,8 @@ assertThat(seenVirtual).isFalse(); // seenVirtual будет иметь false, �
 ![platform thread это тонкая обёртка над OS thread и занимает его на всё время жизни](images/lesson01-platform-thread.png)
 
 
-- Фраза **platform thread не может быть больше, чем OS thread** не запрещает создать 20, 30 или 40 потоков.
-    - Она говорит про соответствие один к одному.
+- **platform thread** занимает свой **OS thread**.
+    - Это соответствие один к одному.
     - Каждый живой platform thread занимает свой kernel thread на всё время жизни.
     - Создали 40 — операционная система держит 40.
     - Сотни тысяч уже обычно не получатся: у каждого OS thread большой стек и другие ресурсы ядра, процесс упрётся в лимит ОС.
@@ -108,16 +108,53 @@ assertThat(thread.getName()).isEmpty();
 
 ### **mount** и **carrier thread**
 
-Код **virtual thread** всё равно выполняется на **OS thread**. **scheduler** JDK выбирает для **virtual thread** некоторый **platform thread**. Это называется **mount**. Выбранный **platform thread** называется **carrier thread**.
+Код **virtual thread** всё равно выполняется на **OS thread**. 
+ - **scheduler** JDK выбирает для **virtual thread** некоторый **platform thread**. 
+   - **планировщик виртуальных потоков** JDK, работает поверх планировщика ОС: 
+     - JDK решает, на какой **platform thread**, посадить **virtual thread** , а ОС затем планирует сами **platform threads** на ядра CPU.
+ - Это называется **mount**. 
+  -  **Mount** простыми словами означает вот что:
+     - Пока код твоей **lambda** работает, **virtual thread** сидит на **carrier thread**. 
+     - Это и есть состояние **mount**. 
+     - Когда **lambda** закончилась, поток слезает с **carrier thread**. 
+     - Поэтому имя **carrier thread** можно увидеть только изнутри **lambda**, через `Thread.currentThread()`.
+ - Выбранный **platform thread** называется **carrier thread**.
 
-Роль **carrier thread** выполняют потоки из **thread pool** `ForkJoinPool`. Имя **carrier thread** видно в строке `Thread.toString()` после символа `@`.
+
+**Virtual thread** может **unmount** (размонтирован) не только после конца lambda (см. Пример ниже), но и во время её выполнения — например, когда ждёт **I/O**. 
+  - Тогда **carrier** освобождается для другой задачи; 
+  - когда I/O готов (запрошенные данные например из БД) для ожидающего виртуального потока, **virtual thread** снова **mount** (будет смонтирован), но возможно уже на другой **carrier**.
+
+- После того как код задачи для виртуального потока (внутри лямбда) полностью завершилась, **virtual thread** заканчивает работу: он **unmount**(размонтируется от потока носителя) и переходит в **terminated state**. 
+- То есть **unmount после завершения** — это просто финальное освобождение **carrier**, а не отдельное возобновление работы
+
+Роль **carrier thread** выполняют потоки из **thread pool** `ForkJoinPool`. 
+ - Имя **carrier thread** видно в строке `Thread.toString()` после символа `@`.
 
 ```java
-AtomicReference<String> description = new AtomicReference<>();
-Thread thread = Thread.ofVirtual().start(() -> description.set(Thread.currentThread().toString()));
-thread.join();
 
-assertThat(description.get()).startsWith("VirtualThread[").contains("@ForkJoinPool-");
+public static void main(String[] args) throws InterruptedException {
+
+  Thread studyThread = Thread.ofVirtual()
+          .name("Virtual-study")
+          .start(() -> {
+                    System.out.println("getName() carrier Thread:  " + Thread.currentThread().getName());
+                    System.out.println("name of virtualThread: " + Thread.currentThread());
+                  }
+          );
+
+  studyThread.join();
+
+  System.out.println("after join: " + studyThread);
+}
+```
+
+```textmate
+
+getName() carrier Thread:  Virtual-study
+name of virtualThread: VirtualThread[#26,Virtual-study]/runnable@ForkJoinPool-1-worker-1
+after join: VirtualThread[#26,Virtual-study]/terminated
+
 ```
 
 Формат этой строки не входит в контракт Java. В новых версиях он может измениться. Поэтому не стройте на нём программу и используйте его только для наблюдения.
