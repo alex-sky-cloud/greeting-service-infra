@@ -1,5 +1,6 @@
 package ru.interview.loom;
 
+import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class Main {
@@ -17,5 +18,7 @@ public class Main {
         studyThread.join();
 
         System.out.println("after join: " + studyThread);
+
+
     }
 }

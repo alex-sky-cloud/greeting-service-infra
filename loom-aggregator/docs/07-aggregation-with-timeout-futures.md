@@ -2,8 +2,26 @@
 
 После урока вы сможете собрать результаты нескольких параллельных вызовов в один ответ и уложить их в общий **timeout**. Вы увидите, какую работу при этом приходится делать вручную. Это подготовка к уроку 8.
 
+<a id="toc"></a>
+## Оглавление
+
+- [Теория](#lesson07-teoriya)
+  - [Зачем агрегатор](#lesson07-zachem-agregator)
+  - [submit и Future](#lesson07-submit-i-future)
+  - [Параллельные вызовы](#lesson07-parallelnye-vyzovy)
+  - [timeout и work leak](#lesson07-timeout-i-work-leak)
+  - [cancel и interrupt](#lesson07-cancel-i-interrupt)
+  - [Ошибка вызова](#lesson07-oshibka-vyzova)
+  - [Общий timeout считают вручную](#lesson07-obshchiy-timeout-schitayut-vruchnuyu)
+- [Выводы](#lesson07-vyvody)
+- [Ссылки](#lesson07-ssylki)
+- [Пример в тестах](#lesson07-primer-v-testakh)
+- [Задание](#lesson07-zadanie)
+
+<a id="lesson07-teoriya"></a>
 ## Теория
 
+<a id="lesson07-zachem-agregator"></a>
 ### Зачем агрегатор
 
 Агрегатор делает несколько независимых вызовов и собирает один ответ. В проекте loom-aggregator это курс валюты, котировка биржи и новости.
@@ -11,16 +29,31 @@
 - Если вызывать их по очереди, время ответа равно сумме.
 - Если вызывать параллельно, время ответа равно самому медленному вызову.
 
+<a id="lesson07-submit-i-future"></a>
 ### `submit` и `Future`
 
 Параллельный запуск с **virtual threads** простой. Метод `submit` запускает задачу в новом **virtual thread** и сразу возвращает `Future`. Метод `get()` ждёт результат.
 
 ```java
-try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-    Future<String> rate = executor.submit(probe.sleeping("курс", Duration.ofMillis(100)));
+public static void main(String[] args) throws Exception {
+    try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        Future<String> rate = executor.submit(() -> sleeping("курс", Duration.ofMillis(100)));
 
-    assertThat(rate.get()).isEqualTo("курс");
+        System.out.println("результат: " + rate.get());
+    }
 }
+
+static String sleeping(String result, Duration pause) throws InterruptedException {
+    Thread.sleep(pause);
+    return result;
+}
+
+```
+
+Вывод:
+
+```text
+результат: курс
 ```
 
 Вызовы в этом уроке создаёт помощник `CallProbe`. Он лежит в `src/test/java/ru/interview/loom/lessons/CallProbe.java`.
@@ -29,22 +62,45 @@ try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
 - Вызов `failingAfter` спит и потом бросает исключение.
 - Если сон прервали, вызов запоминает это.
 
+<a id="lesson07-parallelnye-vyzovy"></a>
 ### Параллельные вызовы
 
 Три вызова по триста миллисекунд идут параллельно. Всё занимает около трёхсот миллисекунд, а не девятисот.
 
 ```java
-Future<String> rate = executor.submit(probe.sleeping("курс", Duration.ofMillis(300)));
-Future<String> quote = executor.submit(probe.sleeping("котировка", Duration.ofMillis(300)));
-Future<String> news = executor.submit(probe.sleeping("новости", Duration.ofMillis(300)));
+public static void main(String[] args) throws Exception {
+    try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        long startedAt = System.nanoTime();
+        Future<String> rate = executor.submit(() -> sleeping("курс", Duration.ofMillis(300)));
+        Future<String> quote = executor.submit(() -> sleeping("котировка", Duration.ofMillis(300)));
+        Future<String> news = executor.submit(() -> sleeping("новости", Duration.ofMillis(300)));
 
-assertThat(List.of(rate.get(), quote.get(), news.get())).containsExactly("курс", "котировка", "новости");
+        System.out.println("результаты: " + List.of(rate.get(), quote.get(), news.get()));
+        System.out.println("время, мс: " + Duration.ofNanos(System.nanoTime() - startedAt).toMillis());
+    }
+}
+
+static String sleeping(String result, Duration pause) throws InterruptedException {
+    Thread.sleep(pause);
+    return result;
+}
+
 ```
+
+Вывод:
+
+```text
+результаты: [курс, котировка, новости]
+время, мс: 316
+```
+
+Время зависит от машины.
 
 ![Три параллельных вызова занимают около 300 мс, а не 900](images/lesson07-parallel-calls.png)
 
 *Три параллельных вызова занимают время самого медленного, а не сумму.*
 
+<a id="lesson07-timeout-i-work-leak"></a>
 ### **timeout** и **work leak**
 
 Теперь **timeout**. Метод `get` с **timeout** бросает `TimeoutException`, если результат не успел.
@@ -52,56 +108,152 @@ assertThat(List.of(rate.get(), quote.get(), news.get())).containsExactly("кур
 Тут есть ловушка. `TimeoutException` не останавливает задачу. Задача продолжает работать в фоне и доработает сама. Это **work leak**.
 
 ```java
-assertThatThrownBy(() -> slow.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-assertThat(finished).isFalse();
-// Задачу никто не отменял, она доработает сама. Это и есть утечка работы
-assertThat(slow.get()).isEqualTo("готово");
+public static void main(String[] args) throws Exception {
+    AtomicBoolean finished = new AtomicBoolean();
+    try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        Future<String> slow = executor.submit(() -> {
+            String result = sleeping("готово", Duration.ofMillis(500));
+            finished.set(true);
+            return result;
+        });
+
+        try {
+            slow.get(100, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeout) {
+            System.out.println("get с timeout: " + timeout.getClass().getSimpleName());
+        }
+        System.out.println("задача завершена к этому моменту: " + finished.get());
+        // Задачу никто не отменял, она доработает сама. Это и есть утечка работы
+        System.out.println("slow.get() позже вернул: " + slow.get());
+    }
+}
+
+static String sleeping(String result, Duration pause) throws InterruptedException {
+    Thread.sleep(pause);
+    return result;
+}
+
+```
+
+Вывод:
+
+```text
+get с timeout: TimeoutException
+задача завершена к этому моменту: false
+slow.get() позже вернул: готово
 ```
 
 ![TimeoutException не останавливает задачу, она дорабатывает сама, это work leak](images/lesson07-timeout-leaks.png)
 
 *Исключение по **timeout** не отменяет задачу, и возникает **work leak**.*
 
+<a id="lesson07-cancel-i-interrupt"></a>
 ### `cancel` и **interrupt**
 
 Чтобы остановить задачу, её нужно отменить. Метод `cancel(true)` делает **interrupt** потока задачи. Задача получает `InterruptedException` в **blocking** вызове.
 
 ```java
-Future<String> slow = executor.submit(probe.sleeping("поздно", Duration.ofSeconds(10)));
-Thread.sleep(100);
+public static void main(String[] args) throws Exception {
+    CountDownLatch interrupted = new CountDownLatch(1);
+    ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    Future<String> slow = executor.submit(() -> {
+        try {
+            return sleeping("поздно", Duration.ofSeconds(10));
+        } catch (InterruptedException error) {
+            interrupted.countDown();
+            throw error;
+        }
+    });
+    Thread.sleep(100);
 
-slow.cancel(true);
+    slow.cancel(true);
 
-assertThat(slow.isCancelled()).isTrue();
-assertThat(probe.awaitInterruption(Duration.ofSeconds(2))).isTrue();
+    System.out.println("isCancelled(): " + slow.isCancelled());
+    System.out.println("задача получила interrupt: " + interrupted.await(2, java.util.concurrent.TimeUnit.SECONDS));
+    executor.shutdownNow();
+}
+
+static String sleeping(String result, Duration pause) throws InterruptedException {
+    Thread.sleep(pause);
+    return result;
+}
+
+```
+
+Вывод:
+
+```text
+isCancelled(): true
+задача получила interrupt: true
 ```
 
 Если нужно остановить все задачи сразу, есть `shutdownNow()`. Он делает **interrupt** всем выполняющимся задачам **executor**.
 
 ```java
-ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
-executor.submit(probe.sleeping("первый", Duration.ofSeconds(10)));
-Thread.sleep(100);
+public static void main(String[] args) throws Exception {
+    CountDownLatch interrupted = new CountDownLatch(1);
+    ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    executor.submit(() -> {
+        try {
+            return sleeping("первый", Duration.ofSeconds(10));
+        } catch (InterruptedException error) {
+            interrupted.countDown();
+            throw error;
+        }
+    });
+    Thread.sleep(100);
 
-executor.shutdownNow();
+    executor.shutdownNow();
 
-assertThat(probe.awaitInterruption(Duration.ofSeconds(2))).isTrue();
+    System.out.println("задача получила interrupt: " + interrupted.await(2, TimeUnit.SECONDS));
+}
+
+static String sleeping(String result, Duration pause) throws InterruptedException {
+    Thread.sleep(pause);
+    return result;
+}
+
 ```
 
+Вывод:
+
+```text
+задача получила interrupt: true
+```
+
+<a id="lesson07-oshibka-vyzova"></a>
 ### Ошибка вызова
 
 Сбой вызова приходит из `get()` как `ExecutionException`. Настоящая причина лежит в `getCause()`.
 
 ```java
-Future<String> broken = executor.submit(
-        probe.failingAfter(Duration.ofMillis(10), new IllegalStateException("биржа недоступна")));
+public static void main(String[] args) throws Exception {
+    try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        Future<String> broken = executor.submit(() -> {
+            Thread.sleep(Duration.ofMillis(10));
+            throw new IllegalStateException("биржа недоступна");
+        });
 
-assertThatThrownBy(broken::get)
-        .isInstanceOf(ExecutionException.class)
-        .hasCauseInstanceOf(IllegalStateException.class)
-        .hasRootCauseMessage("биржа недоступна");
+        try {
+            broken.get();
+        } catch (ExecutionException error) {
+            System.out.println("исключение из get(): " + error.getClass().getSimpleName());
+            System.out.println("причина: " + error.getCause().getClass().getSimpleName());
+            System.out.println("сообщение причины: " + error.getCause().getMessage());
+        }
+    }
+}
 ```
 
+Вывод:
+
+```text
+исключение из get(): ExecutionException
+причина: IllegalStateException
+сообщение причины: биржа недоступна
+```
+
+<a id="lesson07-obshchiy-timeout-schitayut-vruchnuyu"></a>
 ### Общий **timeout** считают вручную
 
 У `Future` нет общего **timeout**. **timeout** задаётся на каждый `get`. Поэтому общий **timeout** считают вручную.
@@ -112,11 +264,21 @@ assertThatThrownBy(broken::get)
 - Для уже готового результата это не мешает, `get` вернёт его сразу.
 
 ```java
-Future<String> quick = executor.submit(() -> "быстро");
-Thread.sleep(100);
+public static void main(String[] args) throws Exception {
+    try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        Future<String> quick = executor.submit(() -> "быстро");
+        Thread.sleep(100);
 
-// Остаток общего времени может стать нулём. Готовый результат всё равно отдаётся
-assertThat(quick.get(0, TimeUnit.MILLISECONDS)).isEqualTo("быстро");
+        // Остаток общего времени может стать нулём. Готовый результат всё равно отдаётся
+        System.out.println("get(0): " + quick.get(0, TimeUnit.MILLISECONDS));
+    }
+}
+```
+
+Вывод:
+
+```text
+get(0): быстро
 ```
 
 ![Общий deadline считают вручную, опоздавшие задачи прерывают через cancel](images/lesson07-shared-deadline.png)
@@ -127,6 +289,9 @@ assertThat(quick.get(0, TimeUnit.MILLISECONDS)).isEqualTo("быстро");
 
 Так сделан класс `FutureReportService` в проекте. В режиме `wait` **executor** закрывается через `close()` и ждёт все задачи, даже ненужные. В режиме `leak` задачи переживают запрос. Тесты `futuresWaitForUselessSubtasks` и `futuresLeakWorkAfterResponse` в `ReportScenariosTest` показывают оба поведения.
 
+[↑ К оглавлению](#toc)
+
+<a id="lesson07-vyvody"></a>
 ## Выводы
 
 - Несколько вызовов в **virtual threads** через `Future` занимают время самого медленного вызова, а не сумму.
@@ -135,6 +300,9 @@ assertThat(quick.get(0, TimeUnit.MILLISECONDS)).isEqualTo("быстро");
 - Общего **timeout** у `Future` нет. Его считают вручную по остатку до **deadline**.
 - Ошибка вызова приходит из `get()` как `ExecutionException`, а причина лежит в `getCause()`.
 
+[↑ К оглавлению](#toc)
+
+<a id="lesson07-ssylki"></a>
 ## Ссылки
 
 - [Javadoc интерфейса ExecutorService](https://docs.oracle.com/en/java/javase/27/docs/api/java.base/java/util/concurrent/ExecutorService.html)
@@ -142,6 +310,9 @@ assertThat(quick.get(0, TimeUnit.MILLISECONDS)).isEqualTo("быстро");
 - [JEP 444, Virtual Threads](https://openjdk.org/jeps/444)
 - [Руководство Oracle по virtual threads](https://docs.oracle.com/en/java/javase/27/core/virtual-threads.html)
 
+[↑ К оглавлению](#toc)
+
+<a id="lesson07-primer-v-testakh"></a>
 ## Пример в тестах
 
 Примеры лежат в классе `Lesson07ExamplesTest`. Путь к нему `src/test/java/ru/interview/loom/lessons/lesson07/examples/Lesson07ExamplesTest.java`.
@@ -156,6 +327,9 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson07.examples.Lesson07Ex
 
 В IntelliJ IDEA откройте файл класса и нажмите зелёную кнопку рядом с названием класса.
 
+[↑ К оглавлению](#toc)
+
+<a id="lesson07-zadanie"></a>
 ## Задание
 
 Нужно написать класс `TimedAggregator`. Заготовка лежит в `src/main/java/ru/interview/loom/lessons/lesson07/TimedAggregator.java`.
@@ -179,3 +353,5 @@ gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson07.Lesson07Exe
 В IntelliJ IDEA откройте `Lesson07ExerciseTest` и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle.
 
 Задание принято, когда все пять тестов зелёные.
+
+[↑ К оглавлению](#toc)

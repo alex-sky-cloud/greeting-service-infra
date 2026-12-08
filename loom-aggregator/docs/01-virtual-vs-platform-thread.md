@@ -2,8 +2,244 @@
 
 После урока вы сможете объяснить, чем **virtual thread** отличается от **platform thread**. Вы узнаете, что такое **carrier thread** и что значат **mount** и **unmount**.
 
+<a id="toc"></a>
+## Оглавление
+
+- [Жизненный цикл потока](#lesson01-zhiznennyy-tsikl-potoka)
+  - [Шесть состояний потока](#lesson01-shest-sostoyaniy-potoka)
+  - [Переходы между состояниями](#lesson01-perekhody-mezhdu-sostoyaniyami)
+  - [Состояния virtual thread](#lesson01-sostoyaniya-virtual-thread)
+- [Теория](#lesson01-teoriya)
+  - [Два вида потоков](#lesson01-dva-vida-potokov)
+  - [platform thread](#lesson01-platform-thread)
+  - [virtual thread](#lesson01-virtual-thread)
+  - [daemon и имя](#lesson01-daemon-i-imya)
+  - [mount и carrier thread](#lesson01-mount-i-carrier-thread)
+  - [Много virtual threads на немногих carrier threads](#lesson01-mnogo-virtual-threads-na-nemnogikh-carrier-threads)
+  - [unmount при blocking](#lesson01-unmount-pri-blocking)
+  - [Когда virtual threads уместны](#lesson01-kogda-virtual-threads-umestny)
+- [Выводы](#lesson01-vyvody)
+- [Ссылки](#lesson01-ssylki)
+- [Пример в тестах](#lesson01-primer-v-testakh)
+- [Задание](#lesson01-zadanie)
+
+<a id="lesson01-zhiznennyy-tsikl-potoka"></a>
+## Жизненный цикл потока
+
+Жизненный цикл потока это путь потока от создания до завершения. На этом пути поток меняет состояние. Состояние показывает, что поток делает сейчас. Метод `getState()` возвращает текущее состояние. Эта тема часто встречается на собеседовании. Она же нужна для понимания **virtual thread**.
+
+<a id="lesson01-shest-sostoyaniy-potoka"></a>
+### Шесть состояний потока
+
+У потока шесть состояний. Они описаны в Javadoc перечисления `Thread.State`.
+
+- **NEW**. Поток создан, но ещё не запущен. Javadoc: «a thread which has not yet started».
+- **RUNNABLE**. Поток может выполняться в JVM. Javadoc: «a thread executing in the Java virtual machine».
+- **BLOCKED**. Поток ждёт **monitor** блока или метода `synchronized`.
+- **WAITING**. Поток ждёт без ограничения времени. Он попадает сюда через `wait()` без таймаута, `join()` без таймаута или `LockSupport.park()`.
+- **TIMED_WAITING**. Поток ждёт не дольше заданного времени. Он попадает сюда через `sleep(ms)`, `wait(ms)`, `join(ms)`, `LockSupport.parkNanos()` или `LockSupport.parkUntil()`.
+- **TERMINATED**. Поток завершил выполнение. Это происходит после конца `run()`.
+
+**RUNNABLE** в Java объединяет два случая. Поток готов к выполнению и ждёт процессор. Или поток уже выполняется на процессоре. Сюда же попадает ожидание ввода-вывода на уровне ОС.
+
+![Thread lifecycle: six states and transitions between them](images/lesson01-thread-lifecycle.png)
+
+*Шесть состояний потока и переходы между ними.*
+
+<a id="lesson01-perekhody-mezhdu-sostoyaniyami"></a>
+### Переходы между состояниями
+
+- Вызов `start()` переводит поток из **NEW** в **RUNNABLE**.
+- Поток можно запустить только один раз. Повторный `start()` бросает `IllegalThreadStateException`.
+- Из **RUNNABLE** поток уходит в **BLOCKED**, **WAITING** или **TIMED_WAITING**, когда начинает ждать.
+- Когда ожидание закончилось, поток возвращается в **RUNNABLE**.
+- Из **RUNNABLE** поток переходит в **TERMINATED**, когда заканчивается `run()`.
+- Обратного перехода из **TERMINATED** нет.
+
+Пример показывает путь **NEW**, **RUNNABLE**, **TERMINATED** и повторный `start()`.
+
+```java
+public static void main(String[] args) throws InterruptedException {
+    AtomicBoolean stop = new AtomicBoolean();
+    Thread worker = Thread.ofPlatform().unstarted(() -> {
+        while (!stop.get()) {
+            Thread.onSpinWait();
+        }
+    });
+
+    System.out.println("до start():    " + worker.getState());
+    worker.start();
+    Thread.sleep(100);
+    System.out.println("после start(): " + worker.getState());
+    stop.set(true);
+    worker.join();
+    System.out.println("после join():  " + worker.getState());
+
+    try {
+        worker.start();
+    } catch (IllegalThreadStateException error) {
+        System.out.println("повторный start(): " + error.getClass().getSimpleName());
+    }
+}
+```
+
+Вывод:
+
+```text
+до start():    NEW
+после start(): RUNNABLE
+после join():  TERMINATED
+повторный start(): IllegalThreadStateException
+```
+
+Перед проверкой состояния пример ждёт 100 миллисекунд. За это время поток успевает перейти в нужное состояние. Поэтому вывод не зависит от запуска.
+
+Состояние **TIMED_WAITING** видно у потока внутри `sleep`.
+
+```java
+public static void main(String[] args) throws InterruptedException {
+    Thread sleeper = Thread.ofPlatform().start(() -> {
+        try {
+            Thread.sleep(10_000);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    });
+
+    Thread.sleep(100);
+    System.out.println("внутри sleep: " + sleeper.getState());
+    sleeper.interrupt();
+    sleeper.join();
+    System.out.println("после join(): " + sleeper.getState());
+}
+```
+
+Вывод:
+
+```text
+внутри sleep: TIMED_WAITING
+после join(): TERMINATED
+```
+
+Состояние **BLOCKED** видно у потока, который ждёт **monitor** чужого `synchronized`.
+
+```java
+public static void main(String[] args) throws InterruptedException {
+    Object monitor = new Object();
+    Thread holder = Thread.ofPlatform().start(() -> {
+        synchronized (monitor) {
+            try {
+                Thread.sleep(10_000);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    });
+    Thread.sleep(100);
+
+    Thread waiter = Thread.ofPlatform().start(() -> {
+        synchronized (monitor) {
+            System.out.println("waiter вошёл в synchronized");
+        }
+    });
+    Thread.sleep(100);
+    System.out.println("waiter ждёт monitor: " + waiter.getState());
+
+    holder.interrupt();
+    holder.join();
+    waiter.join();
+}
+```
+
+Вывод:
+
+```text
+waiter ждёт monitor: BLOCKED
+waiter вошёл в synchronized
+```
+
+Состояние **WAITING** видно у потока, который ждёт другой поток в `join()` без таймаута.
+
+```java
+public static void main(String[] args) throws InterruptedException {
+    Thread sleeper = Thread.ofPlatform().start(() -> {
+        try {
+            Thread.sleep(10_000);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    });
+    Thread joiner = Thread.ofPlatform().start(() -> {
+        try {
+            sleeper.join();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    });
+
+    Thread.sleep(100);
+    System.out.println("joiner ждёт в join(): " + joiner.getState());
+    sleeper.interrupt();
+    sleeper.join();
+    joiner.join();
+    System.out.println("joiner после завершения sleeper: " + joiner.getState());
+}
+```
+
+Вывод:
+
+```text
+joiner ждёт в join(): WAITING
+joiner после завершения sleeper: TERMINATED
+```
+
+<a id="lesson01-sostoyaniya-virtual-thread"></a>
+### Состояния **virtual thread**
+
+У **virtual thread** те же шесть состояний. Их тоже возвращает `getState()`. В `sleep` **virtual thread** находится в **TIMED_WAITING**. При этом он выполняет **unmount** и освобождает **carrier thread**.
+
+```java
+public static void main(String[] args) throws InterruptedException {
+    Thread sleeper = Thread.ofVirtual().start(() -> {
+        try {
+            Thread.sleep(10_000);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    });
+
+    Thread.sleep(100);
+    System.out.println("virtual thread: " + sleeper);
+    System.out.println("isVirtual():    " + sleeper.isVirtual());
+    System.out.println("getState():     " + sleeper.getState());
+    sleeper.interrupt();
+    sleeper.join();
+}
+```
+
+Вывод:
+
+```text
+virtual thread: VirtualThread[#25]/timed_waiting
+isVirtual():    true
+getState():     TIMED_WAITING
+```
+
+Номер потока и имя **carrier thread** в строке зависят от запуска.
+
+**Выводы**
+
+- У потока шесть состояний: **NEW**, **RUNNABLE**, **BLOCKED**, **WAITING**, **TIMED_WAITING** и **TERMINATED**.
+- **RUNNABLE** объединяет готовность, выполнение на процессоре и ожидание ввода-вывода на уровне ОС.
+- Поток запускается один раз. Из **TERMINATED** возврата нет.
+- **virtual thread** имеет те же состояния. В `sleep` он находится в **TIMED_WAITING** и выполняет **unmount**.
+
+[↑ К оглавлению](#toc)
+
+<a id="lesson01-teoriya"></a>
 ## Теория
 
+<a id="lesson01-dva-vida-potokov"></a>
 ### Два вида потоков
 
 Поток в Java это объект класса `Thread`. Потоки бывают двух видов.
@@ -11,21 +247,30 @@
 - **platform thread**
 - **virtual thread**
 
+<a id="lesson01-platform-thread"></a>
 ### **platform thread**
 
 **platform thread** это тонкая обёртка над **OS thread**. Он занимает свой **OS thread** на всё время жизни. Поэтому каждый **platform thread** имеет свой **OS thread**.
 
+<a id="lesson01-virtual-thread"></a>
 ### **virtual thread**
 
 **virtual thread** тоже объект `Thread`. Он не привязан к **OS thread**. Узнать вид потока можно методом `isVirtual()`.
 
 ```java
+public static void main(String[] args) throws InterruptedException {
+    AtomicBoolean seenVirtual = new AtomicBoolean();
+    Thread thread = Thread.ofVirtual().start(() -> seenVirtual.set(Thread.currentThread().isVirtual()));
+    thread.join();
 
-AtomicBoolean seenVirtual = new AtomicBoolean();
-Thread thread = Thread.ofVirtual().start(() -> seenVirtual.set(Thread.currentThread().isVirtual()));
-thread.join();
+    System.out.println("isVirtual() внутри virtual thread: " + seenVirtual.get());
+}
+```
 
-assertThat(seenVirtual).isTrue();
+Вывод:
+
+```text
+isVirtual() внутри virtual thread: true
 ```
 
 ```java
@@ -55,13 +300,21 @@ assertThat(seenVirtual).isTrue();
 **platform thread** отвечает на тот же вопрос иначе.
 
 ```java
-AtomicBoolean seenVirtual = new AtomicBoolean(true);
+public static void main(String[] args) throws InterruptedException {
+    AtomicBoolean seenVirtual = new AtomicBoolean(true);
 
-// создаем платформенный поток и проверяем, является ли он виртуальным
-Thread thread = Thread.ofPlatform().start(() -> seenVirtual.set(Thread.currentThread().isVirtual()));
-thread.join();
+    // создаем платформенный поток и проверяем, является ли он виртуальным
+    Thread thread = Thread.ofPlatform().start(() -> seenVirtual.set(Thread.currentThread().isVirtual()));
+    thread.join();
 
-assertThat(seenVirtual).isFalse(); // seenVirtual будет иметь false, так как поток не является виртуальным
+    System.out.println("isVirtual() внутри platform thread: " + seenVirtual.get());
+}
+```
+
+Вывод:
+
+```text
+isVirtual() внутри platform thread: false
 ```
 
 **Разница** между **методами**:
@@ -84,28 +337,52 @@ assertThat(seenVirtual).isFalse(); // seenVirtual будет иметь false, �
 
 *Объект **platform thread** занимает свой **OS thread** на всё время жизни.*
 
+<a id="lesson01-daemon-i-imya"></a>
 ### **daemon** и имя
 
 **virtual thread** всегда **daemon**. Это значит, что JVM не ждёт его при выходе. Изменить это нельзя.
 
 ```java
+public static void main(String[] args) {
+    Thread thread = Thread.ofVirtual().unstarted(() -> { });
 
-Thread thread = Thread.ofVirtual().unstarted(() -> { });
+    System.out.println("isDaemon(): " + thread.isDaemon());
+    try {
+        thread.setDaemon(false);
+    } catch (IllegalArgumentException error) {
+        System.out.println("setDaemon(false): " + error.getClass().getSimpleName());
+    }
+}
+```
 
-assertThat(thread.isDaemon()).isTrue();
-assertThatThrownBy(() -> thread.setDaemon(false)).isInstanceOf(IllegalArgumentException.class);
+Вывод:
+
+```text
+isDaemon(): true
+setDaemon(false): IllegalArgumentException
 ```
 
 У **virtual thread** по умолчанию пустое имя. Имя можно задать при создании, это покажет урок 2.
 
 ```java
-Thread thread = Thread.ofVirtual().unstarted(() -> { }); // `unstarted(...)` создаёт виртуальный поток, но не запускает его: объект
+public static void main(String[] args) {
+    Thread thread = Thread.ofVirtual().unstarted(() -> { }); // `unstarted(...)` создаёт виртуальный поток, но не запускает его: объект
 
-// чтобы запустить, нужно будет вызвать метод start(); `unstarted` создаёт сам поток с уже переданной задачей, но пока не запускает его. То есть - это отложенный запуск
+    // чтобы запустить, нужно будет вызвать метод start(); `unstarted` создаёт сам поток с уже переданной задачей, но пока не запускает его. То есть - это отложенный запуск
 
-assertThat(thread.getName()).isEmpty();
+    System.out.println("имя пустое: " + thread.getName().isEmpty());
+    System.out.println("длина имени: " + thread.getName().length());
+}
 ```
 
+Вывод:
+
+```text
+имя пустое: true
+длина имени: 0
+```
+
+<a id="lesson01-mount-i-carrier-thread"></a>
 ### **mount** и **carrier thread**
 
 Код **virtual thread** всё равно выполняется на **OS thread**. 
@@ -138,8 +415,8 @@ public static void main(String[] args) throws InterruptedException {
   Thread studyThread = Thread.ofVirtual()
           .name("Virtual-study")
           .start(() -> {
-                    System.out.println("getName() carrier Thread:  " + Thread.currentThread().getName());
-                    System.out.println("name of virtualThread: " + Thread.currentThread());
+                    System.out.println("name of virtual thread: " + Thread.currentThread().getName());
+                    System.out.println("toString() with carrier thread: " + Thread.currentThread());
                   }
           );
 
@@ -151,33 +428,56 @@ public static void main(String[] args) throws InterruptedException {
 
 ```textmate
 
-getName() carrier Thread:  Virtual-study
-name of virtualThread: VirtualThread[#26,Virtual-study]/runnable@ForkJoinPool-1-worker-1
+name of virtual thread: Virtual-study
+toString() with carrier thread: VirtualThread[#26,Virtual-study]/runnable@ForkJoinPool-1-worker-1
 after join: VirtualThread[#26,Virtual-study]/terminated
 
 ```
 
 Формат этой строки не входит в контракт Java. В новых версиях он может измениться. Поэтому не стройте на нём программу и используйте его только для наблюдения.
 
+<a id="lesson01-mnogo-virtual-threads-na-nemnogikh-carrier-threads"></a>
 ### Много **virtual threads** на немногих **carrier threads**
 
 **carrier threads** мало, а **virtual threads** может быть очень много. Поэтому тысяча **virtual threads** делит между собой небольшое число **carrier threads**.
 
 ```java
-for (int index = 0; index < threadCount; index++) {
-    threads.add(Thread.ofVirtual().start(() -> {
-        String description = Thread.currentThread().toString();
-        carriers.add(description.substring(description.indexOf('@') + 1));
-    }));
+public static void main(String[] args) throws InterruptedException {
+    int threadCount = 1_000;
+    List<Thread> threads = new ArrayList<>();
+    Set<String> carriers = ConcurrentHashMap.newKeySet();
+
+    for (int index = 0; index < threadCount; index++) {
+        threads.add(Thread.ofVirtual().start(() -> {
+            String description = Thread.currentThread().toString();
+            carriers.add(description.substring(description.indexOf('@') + 1));
+        }));
+    }
+    for (Thread thread : threads) {
+        thread.join();
+    }
+
+    System.out.println("virtual threads: " + threadCount);
+    System.out.println("carrier threads: " + carriers.size());
+    System.out.println("carrier threads меньше, чем virtual threads: " + (carriers.size() < threadCount));
 }
-...
-assertThat(carriers).isNotEmpty().hasSizeLessThan(threadCount);
 ```
+
+Вывод:
+
+```text
+virtual threads: 1000
+carrier threads: 8
+carrier threads меньше, чем virtual threads: true
+```
+
+Номер и число carrier threads зависят от машины и запуска.
 
 ![Тысяча virtual threads делит небольшое число carrier threads из thread pool ForkJoinPool](images/lesson01-carriers-forkjoinpool.png)
 
 *Роль **carrier thread** выполняют **platform threads** из `ForkJoinPool`.*
 
+<a id="lesson01-unmount-pri-blocking"></a>
 ### **unmount** при **blocking**
 
 Когда **virtual thread** оказывается в **blocking**, например в `sleep`, он выполняет **unmount**. **carrier thread** сразу освобождается и берёт другой **virtual thread**.
@@ -185,16 +485,26 @@ assertThat(carriers).isNotEmpty().hasSizeLessThan(threadCount);
 Снаружи спящий **virtual thread** выглядит как обычный поток в состоянии `TIMED_WAITING`.
 
 ```java
-Thread sleeper = Thread.ofVirtual().start(() -> {
-    try {
-        Thread.sleep(Duration.ofSeconds(5));
-    } catch (InterruptedException interrupted) {
-        // Тест прервёт сон в конце
-    }
-});
-Thread.sleep(Duration.ofMillis(200));
+public static void main(String[] args) throws InterruptedException {
+    Thread sleeper = Thread.ofVirtual().start(() -> {
+        try {
+            Thread.sleep(Duration.ofSeconds(5));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    });
+    Thread.sleep(Duration.ofMillis(200));
 
-assertThat(sleeper.getState()).isEqualTo(Thread.State.TIMED_WAITING);
+    System.out.println("состояние спящего virtual thread: " + sleeper.getState());
+    sleeper.interrupt();
+    sleeper.join();
+}
+```
+
+Вывод:
+
+```text
+состояние спящего virtual thread: TIMED_WAITING
 ```
 
 ![При blocking virtual thread выполняет unmount, а его stack уходит в heap](images/lesson01-unmount-heap-stack.png)
@@ -203,10 +513,14 @@ assertThat(sleeper.getState()).isEqualTo(Thread.State.TIMED_WAITING);
 
 Освобождение **carrier thread** во время сна покажет урок 3 по времени выполнения.
 
+<a id="lesson01-kogda-virtual-threads-umestny"></a>
 ### Когда **virtual threads** уместны
 
 **virtual threads** не работают быстрее **platform threads**. Они дают масштаб, а не скорость. Они подходят для задач, которые в основном ждут. Для долгих вычислений на процессоре они не нужны.
 
+[↑ К оглавлению](#toc)
+
+<a id="lesson01-vyvody"></a>
 ## Выводы
 
 - **platform thread** занимает свой **OS thread** на всё время жизни.
@@ -215,12 +529,18 @@ assertThat(sleeper.getState()).isEqualTo(Thread.State.TIMED_WAITING);
 - При **blocking** происходит **unmount**, и **carrier thread** берёт другой **virtual thread**.
 - **virtual threads** дают масштаб для задач, которые ждут. Они не ускоряют долгие вычисления на процессоре.
 
+[↑ К оглавлению](#toc)
+
+<a id="lesson01-ssylki"></a>
 ## Ссылки
 
 - [JEP 444, Virtual Threads](https://openjdk.org/jeps/444)
 - [Javadoc класса Thread](https://docs.oracle.com/en/java/javase/27/docs/api/java.base/java/lang/Thread.html)
 - [Руководство Oracle по virtual threads](https://docs.oracle.com/en/java/javase/27/core/virtual-threads.html)
 
+[↑ К оглавлению](#toc)
+
+<a id="lesson01-primer-v-testakh"></a>
 ## Пример в тестах
 
 Примеры лежат в классе `Lesson01ExamplesTest`. Путь к нему `src/test/java/ru/interview/loom/lessons/lesson01/examples/Lesson01ExamplesTest.java`.
@@ -244,6 +564,9 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson01.examples.Lesson01Ex
 
 В IntelliJ IDEA откройте файл класса и нажмите зелёную кнопку рядом с названием класса. Чтобы запустить один тест, нажмите кнопку рядом с его методом.
 
+[↑ К оглавлению](#toc)
+
+<a id="lesson01-zadanie"></a>
 ## Задание
 
 Нужно написать класс `ThreadKindProbe`. Заготовка лежит в `src/main/java/ru/interview/loom/lessons/lesson01/ThreadKindProbe.java`. Каждый метод заготовки сейчас бросает `UnsupportedOperationException("TODO")`.
@@ -267,3 +590,5 @@ gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson01.Lesson01Exe
 В IntelliJ IDEA откройте `Lesson01ExerciseTest` и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle. Если вы запускаете его иначе, откройте окно Gradle и выполните задачу `verification | exerciseTest`.
 
 Задание принято, когда все пять тестов зелёные.
+
+[↑ К оглавлению](#toc)
