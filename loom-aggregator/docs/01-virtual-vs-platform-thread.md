@@ -40,7 +40,10 @@
 - **TIMED_WAITING**. Поток ждёт не дольше заданного времени. Он попадает сюда через `sleep(ms)`, `wait(ms)`, `join(ms)`, `LockSupport.parkNanos()` или `LockSupport.parkUntil()`.
 - **TERMINATED**. Поток завершил выполнение. Это происходит после конца `run()`.
 
-**RUNNABLE** в Java объединяет два случая. Поток готов к выполнению и ждёт процессор. Или поток уже выполняется на процессоре. Сюда же попадает ожидание ввода-вывода на уровне ОС.
+**RUNNABLE** в Java объединяет два случая:
+ - Поток готов к выполнению и ждёт процессор. 
+ - Или поток уже выполняется на процессоре. 
+ - Сюда же попадает ожидание ввода-вывода на уровне ОС.
 
 ![Thread lifecycle: six states and transitions between them](images/lesson01-thread-lifecycle.png)
 
@@ -59,24 +62,34 @@
 Пример показывает путь **NEW**, **RUNNABLE**, **TERMINATED** и повторный `start()`.
 
 ```java
+
 public static void main(String[] args) throws InterruptedException {
+
     AtomicBoolean stop = new AtomicBoolean();
-    Thread worker = Thread.ofPlatform().unstarted(() -> {
-        while (!stop.get()) {
-            Thread.onSpinWait();
-        }
-    });
+
+    Thread worker = Thread.ofPlatform()
+            .unstarted(() -> { // подготовили к запуску платформенный поток, но не запустили
+                // while — это рабочий цикл потока: когда ты позже вызовешь worker.start(),
+                // поток начнёт крутиться в нём, пока другой поток не установит stop в true
+                while (!stop.get()) {
+                    // подсказка JVM/CPU, что поток сейчас занят ожиданием и не может продвинуться дальше; это busy-waiting, а не сон
+                    // в этом месте worker не будет в WAITING и не в BLOCKED, он будет `RUNNABLE`*/                   
+                    Thread.onSpinWait();
+                }
+            });
 
     System.out.println("до start():    " + worker.getState());
-    worker.start();
-    Thread.sleep(100);
+    worker.start(); //запустили платформенный поток
+    Thread.sleep(100); //имитируем задержку, будт поток выполняет вычисления, поставленной задачи
+
     System.out.println("после start(): " + worker.getState());
-    stop.set(true);
+    stop.set(true); // меняем флаг, чтобы остановить цикл while в задаче потока (см.выше)
     worker.join();
+
     System.out.println("после join():  " + worker.getState());
 
     try {
-        worker.start();
+        worker.start(); // пробуем повторный start потока, который перешел в состояние `terminated`
     } catch (IllegalThreadStateException error) {
         System.out.println("повторный start(): " + error.getClass().getSimpleName());
     }
@@ -86,32 +99,52 @@ public static void main(String[] args) throws InterruptedException {
 Вывод:
 
 ```text
+
 до start():    NEW
 после start(): RUNNABLE
 после join():  TERMINATED
 повторный start(): IllegalThreadStateException
+
 ```
 
-Перед проверкой состояния пример ждёт 100 миллисекунд. За это время поток успевает перейти в нужное состояние. Поэтому вывод не зависит от запуска.
+Перед проверкой состояния пример ждёт `100 миллисекунд`. 
+ - За это время поток успевает перейти в нужное состояние. Поэтому вывод не зависит от запуска.
 
 Состояние **TIMED_WAITING** видно у потока внутри `sleep`.
 
 ```java
+
 public static void main(String[] args) throws InterruptedException {
-    Thread sleeper = Thread.ofPlatform().start(() -> {
-        try {
-            Thread.sleep(10_000);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
+    Object monitor = new Object();
+    Thread holder = Thread.ofPlatform().start(() -> {
+        synchronized (monitor) { // поток `holder` захватил монитор
+            try {
+                Thread.sleep(10_000);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     });
-
     Thread.sleep(100);
-    System.out.println("внутри sleep: " + sleeper.getState());
-    sleeper.interrupt();
-    sleeper.join();
-    System.out.println("после join(): " + sleeper.getState());
+
+    Thread waiter = Thread.ofPlatform().start(() -> {
+        synchronized (monitor) {
+            System.out.println("waiter вошёл в synchronized");
+        }
+    });
+    Thread.sleep(100);
+    // Благодаря sleep(100) waiter уже запущен и ждёт monitor,
+    // поэтому getState() возвращает BLOCKED.
+    // join() ниже нужен, чтобы main не завершился раньше waiter
+    // и его более поздний вывод тоже попал в консоль,
+    // показывая порядок состояний потока waiter.
+    System.out.println("waiter ждёт monitor: " + waiter.getState());
+
+    holder.interrupt();
+    holder.join();
+    waiter.join();
 }
+
 ```
 
 Вывод:
