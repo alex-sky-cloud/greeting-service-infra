@@ -40,12 +40,17 @@
 
 - **NEW**. Поток создан, но ещё не запущен. Javadoc: «a thread which has not yet started».
 - **RUNNABLE**. Поток может выполняться в JVM. Javadoc: «a thread executing in the Java virtual machine».
-- **BLOCKED**. Поток ждёт **monitor** блока или метода `synchronized`.
+- **BLOCKED**. Поток ждёт освобождения `monitor lock` объекта, чтобы войти в `synchronized` блок или метод
 - **WAITING**. Поток ждёт без ограничения времени. Он попадает сюда через `wait()` без таймаута, `join()` без таймаута или `LockSupport.park()`.
 - **TIMED_WAITING**. Поток ждёт не дольше заданного времени. Он попадает сюда через `sleep(ms)`, `wait(ms)`, `join(ms)`, `LockSupport.parkNanos()` или `LockSupport.parkUntil()`.
 - **TERMINATED**. Поток завершил выполнение. Это происходит после конца `run()`.
 
-**RUNNABLE** в Java объединяет два случая. Поток готов к выполнению и ждёт процессор. Или поток уже выполняется на процессоре. Сюда же попадает ожидание ввода-вывода на уровне ОС.
+***LockSupport** — служебный класс Java для низкоуровневой **приостановки** и **возобновления** потоков.
+
+**RUNNABLE** в Java объединяет два случая:
+ - Поток готов к выполнению и ждёт процессор. 
+ - Или поток уже выполняется на процессоре. 
+ - Сюда же попадает ожидание ввода-вывода на уровне ОС.
 
 ![Thread lifecycle: six states and transitions between them](images/lesson01-thread-lifecycle.png)
 
@@ -66,22 +71,30 @@
 ```java
 public static void main(String[] args) throws InterruptedException {
     AtomicBoolean stop = new AtomicBoolean();
-    Thread worker = Thread.ofPlatform().unstarted(() -> {
-        while (!stop.get()) {
-            Thread.onSpinWait();
-        }
-    });
+
+    Thread worker = Thread.ofPlatform()
+            .unstarted(() -> { // подготовили к запуску платформенный поток, но не запустили
+                // while — это рабочий цикл потока: когда ты позже вызовешь worker.start(),
+                // поток начнёт крутиться в нём, пока другой поток не установит stop в true
+                while (!stop.get()) {
+                    // подсказка JVM/CPU, что поток сейчас занят ожиданием и не может продвинуться дальше; это busy-waiting, а не сон
+                    // в этом месте worker не будет в WAITING и не в BLOCKED, он будет `RUNNABLE`*/                   
+                    Thread.onSpinWait();
+                }
+            });
 
     System.out.println("до start():    " + worker.getState());
-    worker.start();
-    Thread.sleep(100);
+    worker.start(); //запустили платформенный поток
+    Thread.sleep(100); //имитируем задержку, будт поток выполняет вычисления, поставленной задачи
+
     System.out.println("после start(): " + worker.getState());
-    stop.set(true);
+    stop.set(true); // меняем флаг, чтобы остановить цикл while в задаче потока (см.выше)
     worker.join();
+
     System.out.println("после join():  " + worker.getState());
 
     try {
-        worker.start();
+        worker.start(); // пробуем повторный start потока, который перешел в состояние `terminated`
     } catch (IllegalThreadStateException error) {
         System.out.println("повторный start(): " + error.getClass().getSimpleName());
     }
@@ -102,6 +115,7 @@ public static void main(String[] args) throws InterruptedException {
 Состояние **TIMED_WAITING** видно у потока внутри `sleep`.
 
 ```java
+
 public static void main(String[] args) throws InterruptedException {
     Thread sleeper = Thread.ofPlatform().start(() -> {
         try {
@@ -117,6 +131,7 @@ public static void main(String[] args) throws InterruptedException {
     sleeper.join();
     System.out.println("после join(): " + sleeper.getState());
 }
+
 ```
 
 Вывод:
@@ -129,10 +144,11 @@ public static void main(String[] args) throws InterruptedException {
 Состояние **BLOCKED** видно у потока, который ждёт **monitor** чужого `synchronized`.
 
 ```java
-public static void main(String[] args) throws InterruptedException {
+
+   public static void main(String[] args) throws InterruptedException {
     Object monitor = new Object();
     Thread holder = Thread.ofPlatform().start(() -> {
-        synchronized (monitor) {
+        synchronized (monitor) { // поток `holder` захватил монитор
             try {
                 Thread.sleep(10_000);
             } catch (InterruptedException interrupted) {
@@ -148,6 +164,11 @@ public static void main(String[] args) throws InterruptedException {
         }
     });
     Thread.sleep(100);
+    // Благодаря sleep(100) waiter уже запущен и ждёт monitor,
+    // поэтому getState() возвращает BLOCKED.
+    // join() ниже нужен, чтобы main не завершился раньше waiter
+    // и его более поздний вывод тоже попал в консоль,
+    // показывая порядок состояний потока waiter.
     System.out.println("waiter ждёт monitor: " + waiter.getState());
 
     holder.interrupt();
@@ -166,6 +187,7 @@ waiter вошёл в synchronized
 Состояние **WAITING** видно у потока, который ждёт другой поток в `join()` без таймаута.
 
 ```java
+
 public static void main(String[] args) throws InterruptedException {
     Thread sleeper = Thread.ofPlatform().start(() -> {
         try {
@@ -204,6 +226,7 @@ joiner после завершения sleeper: TERMINATED
 У **virtual thread** те же шесть состояний. Их тоже возвращает `getState()`. В `sleep` **virtual thread** находится в **TIMED_WAITING**. При этом он выполняет **unmount** и освобождает **carrier thread**.
 
 ```java
+
 public static void main(String[] args) throws InterruptedException {
     Thread sleeper = Thread.ofVirtual().start(() -> {
         try {
@@ -232,12 +255,71 @@ getState():     TIMED_WAITING
 
 Номер потока и имя **carrier thread** в строке зависят от запуска.
 
+---
+
+- **Планировщик** `virtual thread` в JDK — это отдельный **ForkJoinPool**. 
+  - Его **parallelism** по умолчанию равен `Runtime.getRuntime().availableProcessors()`. 
+  - На этой машине метод вернул 8, поэтому 1000 `virtual thread` расположились на 8 **carrier thread**.
+
+ - Это число задаётся `системным свойством` **JVM**. В `IntelliJ IDEA` его пишут в `VM options` конфигурации запуска, так же как `-Dfile.encoding`:
+
+```shell
+
+
+-Djdk.virtualThreadScheduler.parallelism=4
+
+```
+
+**Потолок пула** — другое системное свойство, его тоже пишут в **VM options**:
+
+```shell
+
+-Djdk.virtualThreadScheduler.maxPoolSize=256
+```
+
+**jdk.virtualThreadScheduler.maxPoolSize** — максимальное число платформенных потоков (потоков-носителей) для **ПЛАНИРОВЩИКА ВИРТУАЛЬНЫХ ПОТОКОВ**. По умолчанию 256
+
+`Без указанных` выше свойства, JDK сам ставит **parallelism** по числу процессоров:
+   - **maxPoolSize** он считает как **max**(parallelism, 256). 
+
+Считается так: 
+
+```shell
+
+max(8, 256) = 256
+
+```
+
+`8 < 256`, поэтому потолок **потоков-носителей** — 256. 
+- Планировщик хочет ё8 carrier threadё, но при нужде может создать ещё, **пока** не упрётся в **256**.
+
+
+ - При восьми процессорах цель — `8 carrier thread`
+ - `maxPoolSize` **ограничивает** число **carrier thread**. **Без** `VM options` это 256 потоков-носителей.
+
+- Планировщик может компенсировать заблокированный поток запуском ещё одного носителя, но при **pinning** (например, внутри **synchronized** или **JNI**) он этого не делает.
+---
+
+
 **Выводы**
 
 - У потока шесть состояний: **NEW**, **RUNNABLE**, **BLOCKED**, **WAITING**, **TIMED_WAITING** и **TERMINATED**.
 - **RUNNABLE** объединяет готовность, выполнение на процессоре и ожидание ввода-вывода на уровне ОС.
 - Поток запускается один раз. Из **TERMINATED** возврата нет.
 - **virtual thread** имеет те же состояния. В `sleep` он находится в **TIMED_WAITING** и выполняет **unmount**.
+
+У **виртуальных потоков** есть **собственный планировщик** внутри JDK, а обычные потоки Java планирует операционная система. 
+- Получается два уровня планирования, а не два конкурирующих планировщика.
+
+**Платформенные потоки**
+Обычный **платформенный поток** — это тонкая обёртка над потоком ОС. Когда ему работать, решает планировщик ОС.
+
+**Виртуальные потоки**
+- Когда запускать виртуальный поток, решает уже **Java runtime**. 
+- Он «монтирует» (mount) виртуальный поток на платформенный поток-носитель (carrier thread), а этим носителем дальше, как обычно, управляет ОС.
+
+Планировщик **виртуальных потоков** — это **ForkJoinPool** с очередью по принципу FIFO. 
+- Он отдельный: это не тот общий пул (common pool), который используют parallel streams.
 
 [↑ К оглавлению](#toc)
 
@@ -550,6 +632,12 @@ public static void main(String[] args) throws InterruptedException {
 
 **Carrier starvation** (monopolization) — ситуация, когда `virtual threads` с долгими вычислениями занимают все `carrier threads, и остальные `virtual threads` не могут начать выполнение, потому что свободных потоков-носителей нет.
  - **platform thread** такой проблемы не имеет. Его вытесняет планировщик ОС по времени.
+
+
+- **maxPoolSize** ограничивает рост пула `carrier threads` при компенсации блокировок. 
+- Для долгих вычислений планировщик новые носители **не создаёт**, поэтому такие задачи нужно выносить в обычный **thread pool**.
+
+
 
 Проверим это на одном **carrier thread**: 
  - Первый **virtual thread** считает полсекунды. 
