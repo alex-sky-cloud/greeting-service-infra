@@ -20,6 +20,10 @@
 - [Ссылки](#lesson06-ssylki)
 - [Пример в тестах](#lesson06-primer-v-testakh)
 - [Задание](#lesson06-zadanie)
+  - [Ситуация](#lesson06-zadanie-situatsiya)
+  - [Что нужно написать](#lesson06-zadanie-chto-napisat)
+  - [Как проверить](#lesson06-zadanie-kak-proverit)
+  - [Подсказка](#lesson06-zadanie-podskazka)
 
 <a id="lesson06-teoriya"></a>
 ## Теория
@@ -302,28 +306,71 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson06.examples.Lesson06Ex
 <a id="lesson06-zadanie"></a>
 ## Задание
 
-Нужно написать класс `UserContext`. Заготовка лежит в `src/main/java/ru/interview/loom/lessons/lesson06/UserContext.java`.
+<a id="lesson06-zadanie-situatsiya"></a>
+### Ситуация
 
-В классе должно быть поле `ScopedValue<String>`. Поле `ThreadLocal` использовать нельзя.
+Урок 6 показал, как передавать данные запроса без `ThreadLocal`. Для этого используют `ScopedValue`. Значение получает **binding** на время вызова. Внутри вызова значение видно. Во вложенном **binding** оно временно заменяется. После выхода из вложенного **binding** возвращается прежнее значение.
 
-Метод `callAs` создаёт **binding** идентификатора пользователя и выполняет переданное действие. Он возвращает результат действия. Исключение действия он пробрасывает вызывающему.
+В задании данными запроса служит имя текущего пользователя. Вы пишете класс `UserContext`, который хранит его в `ScopedValue`. К нему добавляете два класса. Первый класс проверяет вложенные привязки. Второй класс проверяет, что каждый **virtual thread** видит своего пользователя.
 
-Метод `currentUser` возвращает текущего пользователя. Если **binding** нет, он возвращает строку `anonymous`.
+<a id="lesson06-zadanie-chto-napisat"></a>
+### Что нужно написать
 
-Метод `nestedBindings` возвращает список из трёх значений. Первое значение читается во внешнем **binding**. Второе значение читается во вложенном **binding**. Третье значение читается снова во внешнем **binding** после выхода из вложенного.
+Заготовка класса это файл, в котором уже есть имена методов и их параметры. Тело каждого метода бросает `UnsupportedOperationException("TODO")`. Замените эту строку своим кодом. Имена классов, методов и параметров менять нельзя, потому что по ним тест находит ваш код.
 
-Метод `usersSeenByVirtualThreads` запускает по **virtual thread** на каждый идентификатор. Каждый поток выполняет `currentUser()` внутри `callAs` со своим идентификатором. Метод возвращает результаты в порядке идентификаторов.
+Нужно доработать три класса. Все три лежат в папке `src/main/java/ru/interview/loom/lessons/lesson06/`. Пакет у всех `ru.interview.loom.lessons.lesson06`. Начните с `UserContext`, потому что два других класса работают с ним.
 
-Тест задания называется `Lesson06ExerciseTest`. Он лежит в `src/test/java/ru/interview/loom/lessons/lesson06/Lesson06ExerciseTest.java`. Кроме поведения, он смотрит через рефлексию, что в классе есть поле `ScopedValue` и нет `ThreadLocal`.
+Класс `UserContext` хранит текущего пользователя. В классе должно быть поле типа `ScopedValue<String>`. Поле типа `ThreadLocal` использовать нельзя. В классе два метода.
 
-Запуск теста задания в командной строке Windows.
+- `public <T> T callAs(String userId, Callable<T> action) throws Exception` создаёт **binding** значения `userId` и выполняет `action`. Метод возвращает результат `action`. Исключение из `action` выходит из метода без обёртки.
+- `public String currentUser()` возвращает текущего пользователя. Если **binding** нет, он возвращает строку `anonymous`.
+
+Класс `NestedUserBindings` проверяет вложенные привязки. Конструктор `NestedUserBindings(UserContext context)` в заготовке уже есть. Метод `public List<String> nestedBindings(String outerUser, String innerUser) throws Exception` возвращает список из трёх значений.
+
+- Первое значение читается во внешнем **binding** для `outerUser`.
+- Второе значение читается во вложенном **binding** для `innerUser`.
+- Третье значение читается снова во внешнем **binding**, после выхода из вложенного.
+
+Метод должен работать через переданный `context`, а не через свой `ScopedValue`.
+
+Класс `VirtualThreadUserProbe` проверяет **virtual threads**. Конструктор `VirtualThreadUserProbe(UserContext context)` в заготовке уже есть. Метод `public List<String> usersSeenByVirtualThreads(List<String> userIds) throws InterruptedException` запускает по одному **virtual thread** на каждый идентификатор. Каждый поток вызывает `currentUser()` внутри `callAs` со своим идентификатором. Метод возвращает то, что увидел каждый поток, в порядке идентификаторов.
+
+Другие классы и тесты менять не нужно.
+
+<a id="lesson06-zadanie-kak-proverit"></a>
+### Как проверить
+
+Тестов три класса. Все три лежат в папке `src/test/java/ru/interview/loom/lessons/lesson06/`.
+
+- `Lesson06ExerciseTest` проверяет `UserContext`. Вне **binding** `currentUser()` возвращает `anonymous`. Внутри `callAs("alice", ...)` действие видит `alice` и возвращает свой результат, а после выхода `currentUser()` снова возвращает `anonymous`. Исключение `IOException` из действия доходит до вызывающего. Кроме поведения, тест смотрит через рефлексию, что в классе есть поле `ScopedValue` и нет поля `ThreadLocal`.
+- `Lesson06NestedBindingsExerciseTest` проверяет `NestedUserBindings`. Для `alice` и `bob` метод должен вернуть `alice`, `bob`, `alice` в таком порядке.
+- `Lesson06VirtualThreadsExerciseTest` проверяет `VirtualThreadUserProbe`. Тест передаёт сто идентификаторов от `user-0` до `user-99`. Метод должен вернуть те же сто значений в том же порядке.
+
+Пока заготовки не написаны, тесты падают. Это нормально.
+
+Запуск всех тестов задания в командной строке Windows.
+
+```bat
+gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson06.*ExerciseTest"
+```
+
+Запуск одного теста задания.
 
 ```bat
 gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson06.Lesson06ExerciseTest"
 ```
 
-В IntelliJ IDEA откройте `Lesson06ExerciseTest` и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle.
+В IntelliJ IDEA откройте нужный класс теста и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle.
 
 Задание принято, когда все шесть тестов зелёные.
+
+<a id="lesson06-zadanie-podskazka"></a>
+### Подсказка
+
+Нужные приёмы показаны в теории этого урока. Смотрите разделы «`where`, `run` и `call`» и «Вложенный **binding**».
+
+Вне **binding** `get()` бросает исключение. Чтобы вернуть `anonymous`, проверьте, есть ли **binding**, методом `isBound()` или используйте `orElse`.
+
+Каждый поток из `VirtualThreadUserProbe` должен записать свой ответ в то место списка, которое соответствует его идентификатору. Тогда порядок результатов не зависит от того, какой поток закончил первым.
 
 [↑ К оглавлению](#toc)

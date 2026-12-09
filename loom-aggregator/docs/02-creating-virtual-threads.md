@@ -18,6 +18,10 @@
 - [Ссылки](#lesson02-ssylki)
 - [Пример в тестах](#lesson02-primer-v-testakh)
 - [Задание](#lesson02-zadanie)
+  - [Ситуация](#lesson02-zadanie-situatsiya)
+  - [Что нужно написать](#lesson02-zadanie-chto-napisat)
+  - [Как проверить](#lesson02-zadanie-kak-proverit)
+  - [Подсказка](#lesson02-zadanie-podskazka)
 
 <a id="lesson02-teoriya"></a>
 ## Теория
@@ -281,26 +285,60 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson02.examples.Lesson02Ex
 <a id="lesson02-zadanie"></a>
 ## Задание
 
-Нужно написать класс `VirtualThreadCreation`. Заготовка лежит в `src/main/java/ru/interview/loom/lessons/lesson02/VirtualThreadCreation.java`.
+<a id="lesson02-zadanie-situatsiya"></a>
+### Ситуация
 
-Метод `startNamed` создаёт и запускает **virtual thread** с заданным именем через `Thread.ofVirtual()`. Он возвращает запущенный поток.
+Урок 2 показал три способа создать **virtual thread** и четвёртый способ запустить пачку задач. Способ первый: **builder** `Thread.ofVirtual()`. Способ второй: короткий метод `Thread.startVirtualThread`. Способ третий: **factory** типа `ThreadFactory`, которая создаёт потоки по одному. Способ четвёртый: **executor** `Executors.newVirtualThreadPerTaskExecutor()`.
 
-Метод `startWithShortcut` запускает **virtual thread** методом `Thread.startVirtualThread` и возвращает его.
+В задании на каждый способ есть свой маленький класс. В каждом классе один метод. Так вы пробуете все четыре способа руками.
 
-Метод `numberedFactory` возвращает **factory** для **virtual threads**. Потоки получают имена из переданного начала и номера с нуля. **factory** не запускает потоки.
+<a id="lesson02-zadanie-chto-napisat"></a>
+### Что нужно написать
 
-Метод `runInExecutor` запускает заданное число задач через `Executors.newVirtualThreadPerTaskExecutor()`. Каждая задача возвращает `Thread.currentThread().isVirtual()`. Метод возвращает список этих ответов в порядке запуска задач.
+Заготовка класса это файл, в котором уже есть имена методов и их параметры. Тело каждого метода бросает `UnsupportedOperationException("TODO")`. Замените эту строку своим кодом. Имена классов, методов и параметров менять нельзя, потому что по ним тест находит ваш код.
 
-Тест задания называется `Lesson02ExerciseTest`. Он лежит в `src/test/java/ru/interview/loom/lessons/lesson02/Lesson02ExerciseTest.java`.
+Нужно доработать четыре класса. Все четыре лежат в папке `src/main/java/ru/interview/loom/lessons/lesson02/`. Пакет у всех `ru.interview.loom.lessons.lesson02`.
 
-Запуск теста задания в командной строке Windows.
+- Класс `VirtualThreadCreation`. Метод `public Thread startNamed(String name, Runnable task)` создаёт и запускает **virtual thread** через **builder** `Thread.ofVirtual()`. Поток получает имя `name` и выполняет `task`. Метод возвращает запущенный поток.
+- Класс `ShortcutVirtualThreadStarter`. Метод `public Thread startWithShortcut(Runnable task)` запускает **virtual thread** методом `Thread.startVirtualThread`. Метод возвращает запущенный поток.
+- Класс `VirtualThreadFactories`. Метод `public ThreadFactory numberedFactory(String prefix)` возвращает **factory** для **virtual threads**. Первый поток получает имя `prefix` и номер `0`. Второй поток получает имя `prefix` и номер `1`. Для `prefix`, равного `worker-`, имена будут `worker-0` и `worker-1`. **factory** не запускает потоки. Созданный поток остаётся в состоянии `NEW`. Это состояние значит, что поток создан, но ещё не запущен.
+- Класс `ExecutorVirtualThreadRunner`. Метод `public List<Boolean> runInExecutor(int taskCount) throws InterruptedException, ExecutionException` запускает `taskCount` задач через `Executors.newVirtualThreadPerTaskExecutor()`. Каждая задача возвращает `Thread.currentThread().isVirtual()`. Метод возвращает список этих ответов в порядке запуска задач. Для нуля задач список пустой.
+
+Другие классы и тесты менять не нужно.
+
+<a id="lesson02-zadanie-kak-proverit"></a>
+### Как проверить
+
+Для каждого класса есть свой тест. Все тесты лежат в папке `src/test/java/ru/interview/loom/lessons/lesson02/`.
+
+- `Lesson02ExerciseTest` проверяет `VirtualThreadCreation`. Тест запускает поток с именем `report-worker` и ждёт его. Поток должен быть виртуальным, носить это имя и выполнить переданную задачу.
+- `Lesson02ShortcutExerciseTest` проверяет `ShortcutVirtualThreadStarter`. Поток должен быть виртуальным и выполнить переданную задачу.
+- `Lesson02FactoryExerciseTest` проверяет `VirtualThreadFactories`. Тест просит у **factory** два потока с `prefix`, равным `worker-`. Потоки должны быть виртуальными и называться `worker-0` и `worker-1`. Первый поток должен быть в состоянии `NEW`.
+- `Lesson02ExecutorExerciseTest` проверяет `ExecutorVirtualThreadRunner`. Для пяти задач метод должен вернуть пять значений `true`. Для нуля задач метод должен вернуть пустой список.
+
+Пока заготовки не написаны, тесты падают. Это нормально.
+
+Запуск всех тестов задания в командной строке Windows.
+
+```bat
+gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson02.*ExerciseTest"
+```
+
+Запуск одного теста задания.
 
 ```bat
 gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson02.Lesson02ExerciseTest"
 ```
 
-В IntelliJ IDEA откройте `Lesson02ExerciseTest` и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle.
+В IntelliJ IDEA откройте нужный класс теста и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle.
 
 Задание принято, когда все пять тестов зелёные.
+
+<a id="lesson02-zadanie-podskazka"></a>
+### Подсказка
+
+Нужные приёмы показаны в теории этого урока. Смотрите разделы «Имя потока», «Короткий способ», «**factory**» и «Один поток на задачу в **executor**».
+
+Результат задачи из **executor** приходит через `Future`. Раздел «`close` ждёт все задачи» показывает, как закрыть **executor**.
 
 [↑ К оглавлению](#toc)

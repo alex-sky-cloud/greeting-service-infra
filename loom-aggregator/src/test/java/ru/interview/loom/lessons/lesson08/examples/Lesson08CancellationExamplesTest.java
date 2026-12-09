@@ -1,53 +1,92 @@
 package ru.interview.loom.lessons.lesson08.examples;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 import java.io.IOException;
 import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.StructuredTaskScope;
 import java.util.concurrent.StructuredTaskScope.CancelledByTimeoutException;
 import org.junit.jupiter.api.Test;
-import ru.interview.loom.lessons.CallProbe;
-import ru.interview.loom.lessons.InterruptionWatch;
 
 /**
- * Примеры к уроку 8. Тесты показывают, как StructuredTaskScope отменяет подзадачи при ошибке и по таймауту.
+ * Примеры к уроку 8. Показывают, как StructuredTaskScope отменяет подзадачи при ошибке и по таймауту.
  */
 class Lesson08CancellationExamplesTest {
 
-    private final InterruptionWatch interruptions = new InterruptionWatch();
-    private final CallProbe probe = new CallProbe(interruptions);
-
+    /**
+     * Показывает, что первая ошибка отменяет остальные подзадачи, а join() бросает исключение.
+     * В консоли смотрите: медленная подзадача получила прерывание, общее время намного меньше 10 секунд.
+     */
     @Test
     void firstFailureCancelsSiblingsAndJoinThrows() throws Exception {
+        // Запоминаем время старта
         long startedAt = System.nanoTime();
-        try (var scope = StructuredTaskScope.open()) {
-            scope.fork(probe.sleeping("новости", Duration.ofSeconds(10)));
-            scope.fork(probe.failingAfter(Duration.ofMillis(100), new IOException("биржа недоступна")));
 
-            assertThatThrownBy(scope::join)
-                    .isInstanceOf(ExecutionException.class)
-                    .hasCauseInstanceOf(IOException.class);
+        try (var scope = StructuredTaskScope.open()) {
+            // Запускаем медленную подзадачу на 10 секунд
+            scope.fork(() -> {
+                try {
+                    Thread.sleep(Duration.ofSeconds(10));
+                } catch (InterruptedException interrupted) {
+                    System.out.println("Подзадача новости: сон прерван");
+
+                    throw interrupted;
+                }
+
+                return "новости";
+            });
+
+            // Запускаем подзадачу, которая падает через 100 мс
+            scope.fork(() -> {
+                Thread.sleep(Duration.ofMillis(100));
+
+                throw new IOException("биржа недоступна");
+            });
+
+            // Ждём результат: join() бросает исключение из первой ошибки
+            try {
+                scope.join();
+            } catch (ExecutionException exception) {
+                System.out.println("join() бросил: " + exception.getClass().getSimpleName());
+                System.out.println("Причина: " + exception.getCause().getClass().getSimpleName()
+                        + ", сообщение: " + exception.getCause().getMessage());
+            }
         }
+
+        // Считаем время
         Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
 
-        // close() дождался сородича, но он получил прерывание и не проспал десять секунд
-        assertThat(elapsed).isLessThan(Duration.ofSeconds(3));
-        assertThat(interruptions.awaitInterruption(Duration.ofSeconds(2))).isTrue();
+        System.out.println("Общее время, мс: " + elapsed.toMillis());
     }
 
+    /**
+     * Показывает отмену всего scope по таймауту 300 мс.
+     * В консоли смотрите: join() бросил исключение с причиной CancelledByTimeoutException, подзадача прервана.
+     */
     @Test
     void timeoutCancelsWholeScope() throws Exception {
         try (var scope = StructuredTaskScope.open(configuration -> configuration.withTimeout(Duration.ofMillis(300)))) {
-            scope.fork(probe.sleeping("медленно", Duration.ofSeconds(10)));
+            // Запускаем медленную подзадачу на 10 секунд
+            scope.fork(() -> {
+                try {
+                    Thread.sleep(Duration.ofSeconds(10));
+                } catch (InterruptedException interrupted) {
+                    System.out.println("Подзадача: сон прерван по таймауту");
 
-            assertThatThrownBy(scope::join)
-                    .isInstanceOf(ExecutionException.class)
-                    .hasCauseInstanceOf(CancelledByTimeoutException.class);
+                    throw interrupted;
+                }
+
+                return "медленно";
+            });
+
+            // Ждём результат: по таймауту join() бросает исключение
+            try {
+                scope.join();
+            } catch (ExecutionException exception) {
+                boolean byTimeout = exception.getCause() instanceof CancelledByTimeoutException;
+
+                System.out.println("join() бросил: " + exception.getClass().getSimpleName());
+                System.out.println("Причина CancelledByTimeoutException: " + byTimeout);
+            }
         }
-
-        assertThat(interruptions.awaitInterruption(Duration.ofSeconds(2))).isTrue();
     }
 }

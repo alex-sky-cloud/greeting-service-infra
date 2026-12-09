@@ -17,6 +17,10 @@
 - [Ссылки](#lesson07-ssylki)
 - [Пример в тестах](#lesson07-primer-v-testakh)
 - [Задание](#lesson07-zadanie)
+  - [Ситуация](#lesson07-zadanie-situatsiya)
+  - [Что нужно написать](#lesson07-zadanie-chto-napisat)
+  - [Как проверить](#lesson07-zadanie-kak-proverit)
+  - [Подсказка](#lesson07-zadanie-podskazka)
 
 <a id="lesson07-teoriya"></a>
 ## Теория
@@ -332,17 +336,50 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson07.examples.Lesson07Ex
 <a id="lesson07-zadanie"></a>
 ## Задание
 
-Нужно написать класс `TimedAggregator`. Заготовка лежит в `src/main/java/ru/interview/loom/lessons/lesson07/TimedAggregator.java`.
+<a id="lesson07-zadanie-situatsiya"></a>
+### Ситуация
 
-Метод `collectAll` принимает список вызовов и общий **timeout**. Он запускает все вызовы одновременно в **virtual threads**. Он возвращает результаты в порядке вызовов.
+В проекте loom-aggregator отчёт собирается из нескольких внешних вызовов. Вызовы идут одновременно. Ответ нужно отдать не позже общего срока.
 
-**timeout** общий на все вызовы, а не на каждый. Если время вышло, метод бросает `TimeoutException`. Перед выходом из метода все незавершённые вызовы должны получить **interrupt**.
+Урок 7 показал, как это сделать на `ExecutorService` и `Future`. Общего **timeout** у `Future` нет, его считают вручную по остатку до **deadline**. Вызов, который опоздал, продолжает работать, пока ему не сделают **interrupt**. Это **work leak**.
 
-Если вызов завершился ошибкой, метод бросает `ExecutionException`.
+В задании вы пишете класс `TimedAggregator`. Он принимает вызовы и общий **timeout**. Вызовы здесь представлены типом `Callable<String>`. Каждый вызов возвращает строку.
 
-Посчитайте момент **deadline** один раз перед ожиданием. Перед каждым `get` вычисляйте остаток. **interrupt** всех задач сделайте в блоке `finally`.
+<a id="lesson07-zadanie-chto-napisat"></a>
+### Что нужно написать
 
-Тест задания называется `Lesson07ExerciseTest`. Он лежит в `src/test/java/ru/interview/loom/lessons/lesson07/Lesson07ExerciseTest.java`. Тест `timeoutIsSharedByAllCalls` ловит решение, где каждый вызов ждёт свой полный **timeout**.
+Заготовка класса это файл, в котором уже есть имена методов и их параметры. Тело каждого метода бросает `UnsupportedOperationException("TODO")`. Замените эту строку своим кодом. Имена классов, методов и параметров менять нельзя, потому что по ним тест находит ваш код.
+
+Нужно доработать один класс `TimedAggregator`. Он лежит в `src/main/java/ru/interview/loom/lessons/lesson07/TimedAggregator.java`. Пакет `ru.interview.loom.lessons.lesson07`.
+
+Метод `public List<String> collectAll(List<Callable<String>> calls, Duration timeout) throws InterruptedException, ExecutionException, TimeoutException` должен делать следующее.
+
+- Он запускает все вызовы одновременно в **virtual threads**.
+- Он возвращает результаты в порядке вызовов.
+- **timeout** общий на все вызовы, а не на каждый вызов отдельно.
+- Если время вышло, он бросает `TimeoutException`.
+- Перед выходом из метода все незавершённые вызовы получают **interrupt**.
+- Если вызов завершился ошибкой, он бросает `ExecutionException`.
+- Для пустого списка он возвращает пустой список.
+
+Другие классы и тесты менять не нужно.
+
+<a id="lesson07-zadanie-kak-proverit"></a>
+### Как проверить
+
+Тест называется `Lesson07ExerciseTest`. Он лежит в `src/test/java/ru/interview/loom/lessons/lesson07/Lesson07ExerciseTest.java`.
+
+Тест использует двух помощников из папки `src/test/java/ru/interview/loom/lessons/`. Помощник `CallProbe` делает вызовы, которые спят заданное время, а потом возвращают строку или бросают ошибку. Помощник `InterruptionWatch` запоминает, что спящий вызов получил **interrupt**. Писать их не нужно.
+
+Тест состоит из пяти проверок.
+
+- Три вызова спят по триста миллисекунд, **timeout** три секунды. Результаты должны прийти в порядке `курс`, `котировка`, `новости`. Метод должен вернуться быстрее чем за семьсот миллисекунд. Это значит, что вызовы шли одновременно.
+- Один вызов спит пятьдесят миллисекунд, другой десять секунд, **timeout** пятьсот миллисекунд. Метод должен бросить `TimeoutException` и вернуться быстрее трёх секунд. Медленный вызов должен получить **interrupt** в течение двух секунд.
+- Один вызов спит пятьсот миллисекунд, другой одну секунду, **timeout** семьсот миллисекунд. Метод должен бросить `TimeoutException`. Так тест ловит решение, где каждый вызов ждёт свой полный **timeout**.
+- Один вызов падает с `IllegalStateException`. Метод должен бросить `ExecutionException` с этой причиной.
+- Для пустого списка метод должен вернуть пустой список.
+
+Пока заготовка не написана, тест падает. Это нормально.
 
 Запуск теста задания в командной строке Windows.
 
@@ -353,5 +390,14 @@ gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson07.Lesson07Exe
 В IntelliJ IDEA откройте `Lesson07ExerciseTest` и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle.
 
 Задание принято, когда все пять тестов зелёные.
+
+<a id="lesson07-zadanie-podskazka"></a>
+### Подсказка
+
+Нужные приёмы показаны в теории этого урока. Смотрите разделы «`cancel` и **interrupt**» и «Общий **timeout** считают вручную».
+
+Посчитайте момент **deadline** один раз перед ожиданием. Перед каждым `get` вычисляйте остаток до **deadline**. Остаток передавайте в `get` как **timeout**. **interrupt** всем вызовам сделайте через `cancel(true)` в блоке `finally`.
+
+Закрывайте **executor** после `cancel(true)`. Иначе `close` будет ждать медленные вызовы.
 
 [↑ К оглавлению](#toc)

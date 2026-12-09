@@ -18,6 +18,10 @@
 - [Ссылки](#lesson03-ssylki)
 - [Пример в тестах](#lesson03-primer-v-testakh)
 - [Задание](#lesson03-zadanie)
+  - [Ситуация](#lesson03-zadanie-situatsiya)
+  - [Что нужно написать](#lesson03-zadanie-chto-napisat)
+  - [Как проверить](#lesson03-zadanie-kak-proverit)
+  - [Подсказка](#lesson03-zadanie-podskazka)
 
 <a id="lesson03-teoriya"></a>
 ## Теория
@@ -250,26 +254,62 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson03.examples.Lesson03Ex
 <a id="lesson03-zadanie"></a>
 ## Задание
 
-Нужно написать класс `BlockingTasks`. Заготовка лежит в `src/main/java/ru/interview/loom/lessons/lesson03/BlockingTasks.java`.
+<a id="lesson03-zadanie-situatsiya"></a>
+### Ситуация
 
-Метод `runAll` запускает заданное число задач. Каждая задача спит заданное время. Метод возвращает число задач, которые завершились.
+Урок 3 показал, что для **blocking** задач на **virtual threads** не нужен **thread pool**. Каждая задача получает свой **virtual thread**. Тысячи спящих задач не мешают друг другу.
 
-Метод `sumOfIndexes` запускает задачи с номерами от нуля. Задача с номером `i` спит заданное время и возвращает `i`. Метод возвращает сумму всех номеров.
+В задании задача только спит заданное время. Это заменяет ожидание ответа от внешнего сервиса. Вы пишете три класса. Каждый запускает много таких задач, но возвращает своё. Первый класс считает завершённые задачи. Второй класс складывает номера задач. Третий класс считает, сколько разных потоков выполнили задачи.
 
-Метод `countDistinctThreads` запускает задачи, и каждая запоминает идентификатор своего потока перед сном. Метод возвращает число разных потоков.
+<a id="lesson03-zadanie-chto-napisat"></a>
+### Что нужно написать
 
-Используйте `Executors.newVirtualThreadPerTaskExecutor()` и `try` с ресурсами. **fixed thread pool** не подходит, потому что тест на десять тысяч задач не уложится в срок.
+Заготовка класса это файл, в котором уже есть имена методов и их параметры. Тело каждого метода бросает `UnsupportedOperationException("TODO")`. Замените эту строку своим кодом. Имена классов, методов и параметров менять нельзя, потому что по ним тест находит ваш код.
 
-Тест задания называется `Lesson03ExerciseTest`. Он лежит в `src/test/java/ru/interview/loom/lessons/lesson03/Lesson03ExerciseTest.java`.
+Нужно доработать три класса. Все три лежат в папке `src/main/java/ru/interview/loom/lessons/lesson03/`. Пакет у всех `ru.interview.loom.lessons.lesson03`.
 
-Запуск теста задания в командной строке Windows.
+- Класс `BlockingTasks`. Метод `public int runAll(int taskCount, Duration pause) throws InterruptedException` запускает `taskCount` задач. Каждая задача спит `pause` и завершается. Метод возвращает число задач, которые завершились.
+- Класс `IndexedBlockingTasks`. Метод `public long sumOfIndexes(int taskCount, Duration pause) throws InterruptedException, ExecutionException` запускает `taskCount` задач с номерами от нуля. Задача с номером `i` спит `pause` и возвращает `i`. Метод возвращает сумму всех номеров. Результат задачи приходит через `Future.get()`, поэтому метод объявляет `ExecutionException`.
+- Класс `DistinctThreadCounter`. Метод `public int countDistinctThreads(int taskCount, Duration pause) throws InterruptedException` запускает `taskCount` задач. Каждая задача запоминает идентификатор своего потока и спит `pause`. Метод возвращает число разных потоков.
+
+Правила для всех трёх методов.
+
+- Запускайте задачи через `Executors.newVirtualThreadPerTaskExecutor()` в блоке `try` с ресурсами.
+- **fixed thread pool** не подходит. Десять тысяч задач по одной секунде в нём не уложатся в восемь секунд.
+- Другие классы и тесты менять не нужно.
+
+<a id="lesson03-zadanie-kak-proverit"></a>
+### Как проверить
+
+Для каждого класса есть свой тест. Все тесты лежат в папке `src/test/java/ru/interview/loom/lessons/lesson03/`.
+
+- `Lesson03ExerciseTest` проверяет `BlockingTasks`. В первом тесте метод запускает десять тысяч задач по одной секунде. Он должен вернуть `10000` и уложиться меньше чем в восемь секунд. Во втором тесте метод запускает ноль задач и должен вернуть `0`.
+- `Lesson03IndexedExerciseTest` проверяет `IndexedBlockingTasks`. Метод запускает сто задач с номерами от `0` до `99`. Он должен вернуть `4950`.
+- `Lesson03DistinctThreadsExerciseTest` проверяет `DistinctThreadCounter`. Метод запускает тысячу задач. Он должен вернуть `1000`, потому что каждая задача выполняется в своём потоке.
+
+Пока заготовки не написаны, тесты падают. Это нормально.
+
+Запуск всех тестов задания в командной строке Windows.
+
+```bat
+gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson03.*ExerciseTest"
+```
+
+Запуск одного теста задания.
 
 ```bat
 gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson03.Lesson03ExerciseTest"
 ```
 
-В IntelliJ IDEA откройте `Lesson03ExerciseTest` и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle.
+В IntelliJ IDEA откройте нужный класс теста и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle.
 
-Задание принято, когда все четыре теста зелёные. Тест на десять тысяч задач должен пройти меньше чем за восемь секунд.
+Задание принято, когда все четыре теста зелёные.
+
+<a id="lesson03-zadanie-podskazka"></a>
+### Подсказка
+
+Задачи выполняются в разных потоках одновременно. Поэтому для счёта и для набора идентификаторов нужны потокобезопасные средства. Подойдёт атомарный счётчик или потокобезопасное множество. Обычный `ArrayList` или `HashSet` не подходит.
+
+Идентификатор потока возвращает метод `threadId()`. Как каждая задача получает свой поток, показывает раздел «Каждая задача получает свой поток».
 
 [↑ К оглавлению](#toc)

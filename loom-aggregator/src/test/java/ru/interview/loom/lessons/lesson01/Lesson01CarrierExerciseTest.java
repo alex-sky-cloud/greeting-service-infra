@@ -17,6 +17,7 @@ class Lesson01CarrierExerciseTest {
 
     @Test
     void virtualThreadRunsOnForkJoinCarrier() throws InterruptedException {
+
         assertThat(probe.carrierNameInsideVirtualThread()).startsWith("ForkJoinPool-").contains("worker");
     }
 }

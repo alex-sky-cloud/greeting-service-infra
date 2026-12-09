@@ -1,37 +1,33 @@
 package ru.interview.loom;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 
 public class Main {
 
     public static void main(String[] args) throws InterruptedException {
-        Object monitor = new Object();
-        Thread holder = Thread.ofPlatform().start(() -> {
-            synchronized (monitor) { // поток `holder` захватил монитор
-                try {
-                    Thread.sleep(10_000);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                }
+
+        // Оставляем в scheduler ровно один carrier thread, для этого java процесс будет запущен с опцией
+        System.setProperty("jdk.virtualThreadScheduler.parallelism", "1");
+        System.setProperty("jdk.virtualThreadScheduler.maxPoolSize", "1");
+
+        long startedAt = System.nanoTime();
+
+        // Первый virtual thread полсекунды считает на процессоре и ничего не ждёт
+        Thread busyThread = Thread.ofVirtual().start(() -> {
+            long busyUntil = System.nanoTime() + 500_000_000L;
+            while (System.nanoTime() < busyUntil) { // цикл будет работать пока не пройдет 0.5 с (500_000_000 nanoSeconds)
+
             }
         });
-        Thread.sleep(100);
 
-        Thread waiter = Thread.ofPlatform().start(() -> {
-            synchronized (monitor) {
-                System.out.println("waiter вошёл в synchronized");
-            }
+        // Второй virtual thread печатает, сколько он ждал carrier thread
+        Thread waitingThread = Thread.ofVirtual().start(() -> {
+            long waitedMillis = (System.nanoTime() - startedAt) / 1_000_000;
+            System.out.println("второй поток начал работу через, мс: " + waitedMillis);
         });
-        Thread.sleep(100);
-        // Благодаря sleep(100) waiter уже запущен и ждёт monitor,
-        // поэтому getState() возвращает BLOCKED.
-         // join() ниже нужен, чтобы main не завершился раньше waiter
-        // и его более поздний вывод тоже попал в консоль,
-       // показывая порядок состояний потока waiter.
-        System.out.println("waiter ждёт monitor: " + waiter.getState());
 
-        holder.interrupt();
-        holder.join();
-        waiter.join();
+        busyThread.join();
+        waitingThread.join();
     }
 }

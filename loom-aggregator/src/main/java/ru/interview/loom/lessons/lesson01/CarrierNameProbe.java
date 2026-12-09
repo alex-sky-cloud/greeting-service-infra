@@ -1,5 +1,7 @@
 package ru.interview.loom.lessons.lesson01;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 /**
  * Задание урока 1. Класс узнаёт имя потока-носителя, на котором выполняется виртуальный поток.
  *
@@ -19,6 +21,21 @@ public class CarrierNameProbe {
      * @throws InterruptedException если ожидание потока прервали
      */
     public String carrierNameInsideVirtualThread() throws InterruptedException {
-        throw new UnsupportedOperationException("TODO");
+
+        AtomicReference<String> carrierName = new AtomicReference<>();
+
+        Thread start = Thread.ofVirtual()
+                .name("worker")
+                .start(
+                        () -> {
+
+                            String description = Thread.currentThread().toString();
+                            String descriptionClean = description.substring(description.indexOf('@') + 1);
+                            carrierName.set(descriptionClean);
+                        }
+                );
+       start.join();
+
+        return carrierName.get();
     }
 }

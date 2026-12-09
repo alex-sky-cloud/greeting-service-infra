@@ -11,7 +11,7 @@ import java.nio.file.StandardCopyOption;
  */
 final class PinProbeSource {
 
-    private static final String RESOURCE = "/lessons/lesson05/PinProbe.java";
+    private static final String RESOURCE = "/ru/interview/loom/lessons/lesson05/examples/PinProbe.java";
 
     private PinProbeSource() {
     }

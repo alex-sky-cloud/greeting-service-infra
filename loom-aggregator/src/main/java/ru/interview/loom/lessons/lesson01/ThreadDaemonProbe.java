@@ -1,5 +1,8 @@
 package ru.interview.loom.lessons.lesson01;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
 /**
  * Задание урока 1. Класс узнаёт, является ли поток демоном.
  *
@@ -20,6 +23,16 @@ public class ThreadDaemonProbe {
      * @throws InterruptedException если ожидание потока прервали
      */
     public boolean isDaemonInside(Thread.Builder builder) throws InterruptedException {
-        throw new UnsupportedOperationException("TODO");
+
+
+        AtomicReference<Boolean> daemonRef = new AtomicReference<>(false);
+
+        Thread start = builder.start(
+                () -> daemonRef.set(Thread.currentThread().isDaemon())
+        );
+
+        start.join();
+
+        return daemonRef.get();
     }
 }

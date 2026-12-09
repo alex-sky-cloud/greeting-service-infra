@@ -1,5 +1,7 @@
 package ru.interview.loom.lessons.lesson01;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 /**
  * Задание урока 1. Класс узнаёт, какой поток выполняет код: виртуальный или платформенный.
  *
@@ -22,6 +24,16 @@ public class ThreadKindProbe {
      * @throws InterruptedException если ожидание потока прервали
      */
     public boolean isVirtualInside(Thread.Builder builder) throws InterruptedException {
-        throw new UnsupportedOperationException("TODO");
+
+        AtomicBoolean isVirtualInside = new AtomicBoolean(false);
+
+        Thread start = builder.start(
+                () -> isVirtualInside.set(Thread.currentThread().isVirtual()
+                )
+        );
+
+        start.join();
+
+        return isVirtualInside.get();
     }
 }

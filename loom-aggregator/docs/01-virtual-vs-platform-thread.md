@@ -18,10 +18,15 @@
   - [Много virtual threads на немногих carrier threads](#lesson01-mnogo-virtual-threads-na-nemnogikh-carrier-threads)
   - [unmount при blocking](#lesson01-unmount-pri-blocking)
   - [Когда virtual threads уместны](#lesson01-kogda-virtual-threads-umestny)
+  - [Долгое вычисление занимает carrier thread](#lesson01-dolgoe-vychislenie-zanimaet-carrier-thread)
 - [Выводы](#lesson01-vyvody)
 - [Ссылки](#lesson01-ssylki)
 - [Пример в тестах](#lesson01-primer-v-testakh)
 - [Задание](#lesson01-zadanie)
+  - [Ситуация](#lesson01-zadanie-situatsiya)
+  - [Что нужно написать](#lesson01-zadanie-chto-napisat)
+  - [Как проверить](#lesson01-zadanie-kak-proverit)
+  - [Подсказка](#lesson01-zadanie-podskazka)
 
 <a id="lesson01-zhiznennyy-tsikl-potoka"></a>
 ## Жизненный цикл потока
@@ -40,10 +45,7 @@
 - **TIMED_WAITING**. Поток ждёт не дольше заданного времени. Он попадает сюда через `sleep(ms)`, `wait(ms)`, `join(ms)`, `LockSupport.parkNanos()` или `LockSupport.parkUntil()`.
 - **TERMINATED**. Поток завершил выполнение. Это происходит после конца `run()`.
 
-**RUNNABLE** в Java объединяет два случая:
- - Поток готов к выполнению и ждёт процессор. 
- - Или поток уже выполняется на процессоре. 
- - Сюда же попадает ожидание ввода-вывода на уровне ОС.
+**RUNNABLE** в Java объединяет два случая. Поток готов к выполнению и ждёт процессор. Или поток уже выполняется на процессоре. Сюда же попадает ожидание ввода-вывода на уровне ОС.
 
 ![Thread lifecycle: six states and transitions between them](images/lesson01-thread-lifecycle.png)
 
@@ -62,34 +64,24 @@
 Пример показывает путь **NEW**, **RUNNABLE**, **TERMINATED** и повторный `start()`.
 
 ```java
-
 public static void main(String[] args) throws InterruptedException {
-
     AtomicBoolean stop = new AtomicBoolean();
-
-    Thread worker = Thread.ofPlatform()
-            .unstarted(() -> { // подготовили к запуску платформенный поток, но не запустили
-                // while — это рабочий цикл потока: когда ты позже вызовешь worker.start(),
-                // поток начнёт крутиться в нём, пока другой поток не установит stop в true
-                while (!stop.get()) {
-                    // подсказка JVM/CPU, что поток сейчас занят ожиданием и не может продвинуться дальше; это busy-waiting, а не сон
-                    // в этом месте worker не будет в WAITING и не в BLOCKED, он будет `RUNNABLE`*/                   
-                    Thread.onSpinWait();
-                }
-            });
+    Thread worker = Thread.ofPlatform().unstarted(() -> {
+        while (!stop.get()) {
+            Thread.onSpinWait();
+        }
+    });
 
     System.out.println("до start():    " + worker.getState());
-    worker.start(); //запустили платформенный поток
-    Thread.sleep(100); //имитируем задержку, будт поток выполняет вычисления, поставленной задачи
-
+    worker.start();
+    Thread.sleep(100);
     System.out.println("после start(): " + worker.getState());
-    stop.set(true); // меняем флаг, чтобы остановить цикл while в задаче потока (см.выше)
+    stop.set(true);
     worker.join();
-
     System.out.println("после join():  " + worker.getState());
 
     try {
-        worker.start(); // пробуем повторный start потока, который перешел в состояние `terminated`
+        worker.start();
     } catch (IllegalThreadStateException error) {
         System.out.println("повторный start(): " + error.getClass().getSimpleName());
     }
@@ -105,12 +97,11 @@ public static void main(String[] args) throws InterruptedException {
 повторный start(): IllegalThreadStateException
 ```
 
-Перед проверкой состояния пример ждёт `100 миллисекунд`. За это время `поток` успевает перейти в нужное состояние. Поэтому вывод не зависит от запуска.
+Перед проверкой состояния пример ждёт 100 миллисекунд. За это время поток успевает перейти в нужное состояние. Поэтому вывод не зависит от запуска.
 
 Состояние **TIMED_WAITING** видно у потока внутри `sleep`.
 
 ```java
-
 public static void main(String[] args) throws InterruptedException {
     Thread sleeper = Thread.ofPlatform().start(() -> {
         try {
@@ -126,7 +117,6 @@ public static void main(String[] args) throws InterruptedException {
     sleeper.join();
     System.out.println("после join(): " + sleeper.getState());
 }
-
 ```
 
 Вывод:
@@ -139,11 +129,10 @@ public static void main(String[] args) throws InterruptedException {
 Состояние **BLOCKED** видно у потока, который ждёт **monitor** чужого `synchronized`.
 
 ```java
-
-   public static void main(String[] args) throws InterruptedException {
+public static void main(String[] args) throws InterruptedException {
     Object monitor = new Object();
     Thread holder = Thread.ofPlatform().start(() -> {
-        synchronized (monitor) { // поток `holder` захватил монитор
+        synchronized (monitor) {
             try {
                 Thread.sleep(10_000);
             } catch (InterruptedException interrupted) {
@@ -159,11 +148,6 @@ public static void main(String[] args) throws InterruptedException {
         }
     });
     Thread.sleep(100);
-    // Благодаря sleep(100) waiter уже запущен и ждёт monitor,
-    // поэтому getState() возвращает BLOCKED.
-    // join() ниже нужен, чтобы main не завершился раньше waiter
-    // и его более поздний вывод тоже попал в консоль,
-    // показывая порядок состояний потока waiter.
     System.out.println("waiter ждёт monitor: " + waiter.getState());
 
     holder.interrupt();
@@ -247,48 +231,6 @@ getState():     TIMED_WAITING
 ```
 
 Номер потока и имя **carrier thread** в строке зависят от запуска.
-
----
-
-- **Планировщик** `virtual thread` в JDK — это отдельный **ForkJoinPool**. 
-  - Его **parallelism** по умолчанию равен `Runtime.getRuntime().availableProcessors()`. 
-  - На этой машине метод вернул 8, поэтому 1000 `virtual thread` расположились на 8 **carrier thread**.
-
- - Это число задаётся `системным свойством` **JVM**. В `IntelliJ IDEA` его пишут в `VM options` конфигурации запуска, так же как `-Dfile.encoding`:
-
-```shell
-
-
--Djdk.virtualThreadScheduler.parallelism=4
-
-```
-
-**Потолок пула** — другое системное свойство, его тоже пишут в **VM options**:
-
-```shell
-
--Djdk.virtualThreadScheduler.maxPoolSize=256
-```
-
-`Без указанных` выше свойства, JDK сам ставит **parallelism** по числу процессоров:
-   - **maxPoolSize** он считает как **max**(parallelism, 256). 
-
-Считается так: 
-
-```shell
-max(8, 256) = 256
-
-```
-
-`8 < 256`, поэтому потолок **потоков-носителей** — 256. 
-- Планировщик хочет ё8 carrier threadё, но при нужде может создать ещё, **пока** не упрётся в **256**.
-
-
- - При восьми процессорах цель — `8 carrier thread`
- - `maxPoolSize` **ограничивает** число **carrier thread**. **Без** `VM options` это 256 потоков-носителей.
-
----
-
 
 **Выводы**
 
@@ -452,16 +394,16 @@ public static void main(String[] args) {
  - **scheduler** JDK выбирает для **virtual thread** некоторый **platform thread**. 
    - **планировщик виртуальных потоков** JDK, работает поверх планировщика ОС: 
      - JDK решает, на какой **platform thread**, посадить **virtual thread** , а ОС затем планирует сами **platform threads** на ядра CPU.
-
+ - Это называется **mount**. 
   -  **Mount** простыми словами означает вот что:
-     - Когда Код (выполняемая задача) выполняется на **virtual thread**, то этот **виртуальный поток** сидит на **carrier thread**. 
+     - Пока код твоей **lambda** работает, **virtual thread** сидит на **carrier thread**. 
      - Это и есть состояние **mount**. 
-     - Когда задача потока закончилась (сама задача пишется через **lambda** интерфейса **Runnable**, который имеет метод run()) закончилась, поток слезает с **carrier thread**. 
-     - Поэтому имя **carrier thread** можно увидеть только изнутри тела **lambda** (см. пример ниже), через `Thread.currentThread()`.
+     - Когда **lambda** закончилась, поток слезает с **carrier thread**. 
+     - Поэтому имя **carrier thread** можно увидеть только изнутри **lambda**, через `Thread.currentThread()`.
  - Выбранный **platform thread** называется **carrier thread**.
 
 
-**Virtual thread** может **unmount** (размонтирован) не только после конца тела **lambda** (см. Пример ниже), но и во время её выполнения — например, когда ждёт **I/O**. 
+**Virtual thread** может **unmount** (размонтирован) не только после конца lambda (см. Пример ниже), но и во время её выполнения — например, когда ждёт **I/O**. 
   - Тогда **carrier** освобождается для другой задачи; 
   - когда I/O готов (запрошенные данные например из БД) для ожидающего виртуального потока, **virtual thread** снова **mount** (будет смонтирован), но возможно уже на другой **carrier**.
 
@@ -500,42 +442,23 @@ after join: VirtualThread[#26,Virtual-study]/terminated
 Формат этой строки не входит в контракт Java. В новых версиях он может измениться. Поэтому не стройте на нём программу и используйте его только для наблюдения.
 
 <a id="lesson01-mnogo-virtual-threads-na-nemnogikh-carrier-threads"></a>
-### Много `virtual threads` на немногих `carrier threads`
+### Много **virtual threads** на немногих **carrier threads**
 
-Количество **carrier threads** создается в пределах ресурсов ОС, а вот **virtual threads** может быть очень много. 
- - Поэтому тысяча **virtual threads** делит между собой небольшое число **carrier threads**.
+**carrier threads** мало, а **virtual threads** может быть очень много. Поэтому тысяча **virtual threads** делит между собой небольшое число **carrier threads**.
 
 ```java
-
 public static void main(String[] args) throws InterruptedException {
-    
     int threadCount = 1_000;
-
-    List<Thread> threads = new ArrayList<>(threadCount);
-
+    List<Thread> threads = new ArrayList<>();
     Set<String> carriers = ConcurrentHashMap.newKeySet();
 
-    for (int i = 0; i < threadCount; i++) {
-
-        threads.add(
-                Thread.ofVirtual()
-                        .start(
-                                () -> {
-                                    String nameCarrierThread = Thread.currentThread().toString();
-                                    carriers.add(
-                                            nameCarrierThread.substring(
-                                                    //+ 1 сдвигает начало подстроки на один символ вправо, чтобы в результат не попал символ '@'
-                                                    ( nameCarrierThread.indexOf('@') + 1)
-                                            )
-                                    );
-                                }
-                        )
-        );
+    for (int index = 0; index < threadCount; index++) {
+        threads.add(Thread.ofVirtual().start(() -> {
+            String description = Thread.currentThread().toString();
+            carriers.add(description.substring(description.indexOf('@') + 1));
+        }));
     }
-
-    for(Thread thread : threads) {
-        // Заставляет поток main ждать завершения каждого виртуального потока,
-        // чтобы main не закончился раньше, чем виртуальные потоки добавят carrier в коллекцию carriers
+    for (Thread thread : threads) {
         thread.join();
     }
 
@@ -548,24 +471,31 @@ public static void main(String[] args) throws InterruptedException {
 Вывод:
 
 ```text
-
 virtual threads: 1000
 carrier threads: 8
 carrier threads меньше, чем virtual threads: true
 ```
 
-Номер и число **carrier threads** зависят от ОС, на которой произошел запуск виртуальных потоков.
+Номер и число carrier threads зависят от машины и запуска.
 
 ![Тысяча virtual threads делит небольшое число carrier threads из thread pool ForkJoinPool](images/lesson01-carriers-forkjoinpool.png)
 
 *Роль **carrier thread** выполняют **platform threads** из `ForkJoinPool`.*
 
 <a id="lesson01-unmount-pri-blocking"></a>
-### `unmount` при `blocking`
+### **unmount** при **blocking**
 
-Когда **virtual thread** оказывается в **blocking**, например в `sleep`, он выполняет **unmount**. 
- - **carrier thread** сразу освобождается и берёт другой **virtual thread**.
+Когда **virtual thread** оказывается в **blocking**, например в `sleep`, он выполняет **unmount**. **carrier thread** сразу освобождается и берёт другой **virtual thread**.
 
+---
+
+Кто будит поток, зависит от операции. 
+- Для **sleep** это `таймер планировщика`. 
+- Для сокета это **отдельный** `поток poller`, которому JDK сообщает о готовности данных. 
+
+В обоих случаях `virtual thread` снова ставится в **очередь** `ForkJoinPool`.
+
+---
 Снаружи спящий **virtual thread** выглядит как обычный поток в состоянии `TIMED_WAITING`.
 
 ```java
@@ -604,6 +534,112 @@ public static void main(String[] args) throws InterruptedException {
 
 [↑ К оглавлению](#toc)
 
+<a id="lesson01-dolgoe-vychislenie-zanimaet-carrier-thread"></a>
+### Проблема, при использовании `virtual trhead` для долгих вычислений
+
+Задача такая. Один **virtual thread** долго считает на процессоре в цикле. Остальные **virtual threads** ждут своей очереди на тот же **carrier thread**. Посмотрим, когда они начнут работу.
+
+Причина задержки в том, как **scheduler** отбирает **carrier thread**.
+
+- **virtual thread** выполняет **unmount** только в двух случаях. Он попадает в **blocking** или завершает работу.
+- **scheduler** не вытесняет **virtual thread** по времени. Это называется отсутствием **preemption**.
+- Цикл с вычислениями не попадает в **blocking**. Поэтому **virtual thread** держит **carrier thread**, пока цикл не закончится.
+- 
+- Это называется **carrier starvation**(`monopolization`). 
+  **carrier thread** занят одним потоком, а другие **virtual threads** простаивают в очереди.
+
+**Carrier starvation** (monopolization) — ситуация, когда `virtual threads` с долгими вычислениями занимают все `carrier threads, и остальные `virtual threads` не могут начать выполнение, потому что свободных потоков-носителей нет.
+ - **platform thread** такой проблемы не имеет. Его вытесняет планировщик ОС по времени.
+
+Проверим это на одном **carrier thread**: 
+ - Первый **virtual thread** считает полсекунды. 
+ - Второй **virtual thread** печатает, сколько он ждал.
+
+```java
+
+public static void main(String[] args) throws InterruptedException {
+    
+    // Оставляем в scheduler ровно один carrier thread, для этого java процесс будет запущен с опцией
+    System.setProperty("jdk.virtualThreadScheduler.parallelism", "1");
+    System.setProperty("jdk.virtualThreadScheduler.maxPoolSize", "1");
+
+    long startedAt = System.nanoTime();
+
+    // Первый virtual thread полсекунды считает на процессоре и ничего не ждёт
+    Thread busyThread = Thread.ofVirtual().start(() -> {
+        long busyUntil = System.nanoTime() + 500_000_000L;
+        while (System.nanoTime() < busyUntil) { // цикл будет работать пока не пройдет 0.5 с (500_000_000 nanoSeconds)
+        }
+    });
+
+    // Второй virtual thread печатает, сколько он ждал carrier thread
+    Thread waitingThread = Thread.ofVirtual().start(() -> {
+        long waitedMillis = (System.nanoTime() - startedAt) / 1_000_000;
+        System.out.println("второй поток начал работу через, мс: " + waitedMillis);
+    });
+
+    busyThread.join();
+    waitingThread.join();
+}
+```
+
+**Вывод**:
+
+```text
+
+второй поток начал работу через, мс: 519
+```
+
+Второй поток ждал всё время вычисления, хотя сам работает мгновенно.
+
+Решение какой тип потоков выбрать (`virtual` or `platform threads`) зависит от выполняемой задачи.
+
+ - Долгие вычисления лучше отдать обычному **thread pool** по числу ядер, например `Executors.newFixedThreadPool`.
+ - Если вычисление должно остаться в **virtual thread**, его можно делить на шаги и между шагами вызывать `Thread.yield()`. 
+   - При вызове `Thread.yield()` в `virtual thread`, Java runtime отсоединяет его от `carrier thread (unmount)` и снова ставит в очередь планировщика. 
+   - `Carrier thread` освобождается и берёт другой `virtual thread`, а исходный продолжит позже.
+   - Таким образом `virtual thread`, который долго может занимаеть вычисление процессора и поток-носитель, будет выполняться короткими шагами.
+
+Повторим тот же пример, но с вызовом `Thread.yield()` внутри цикла.
+
+```java
+public static void main(String[] args) throws InterruptedException {
+    // Оставляем в scheduler ровно один carrier thread
+    System.setProperty("jdk.virtualThreadScheduler.parallelism", "1");
+    System.setProperty("jdk.virtualThreadScheduler.maxPoolSize", "1");
+
+    long startedAt = System.nanoTime();
+
+    // Первый virtual thread полсекунды считает, но на каждом шаге цикла вызывает yield
+    Thread busyThread = Thread.ofVirtual().start(() -> {
+        long busyUntil = System.nanoTime() + 500_000_000L;
+        while (System.nanoTime() < busyUntil) {
+            // Отдаём carrier thread другим virtual threads
+            Thread.yield();
+        }
+    });
+
+    // Второй virtual thread печатает, сколько он ждал carrier thread
+    Thread waitingThread = Thread.ofVirtual().start(() -> {
+        long waitedMillis = (System.nanoTime() - startedAt) / 1_000_000;
+        System.out.println("второй поток начал работу через, мс: " + waitedMillis);
+    });
+
+    busyThread.join();
+    waitingThread.join();
+}
+```
+
+Вывод:
+
+```text
+второй поток начал работу через, мс: 13
+```
+
+Теперь второй поток начал работу почти сразу. Время зависит от машины.
+
+[↑ К оглавлению](#toc)
+
 <a id="lesson01-vyvody"></a>
 ## Выводы
 
@@ -612,6 +648,13 @@ public static void main(String[] args) throws InterruptedException {
 - **carrier threads** это **platform threads** из `ForkJoinPool`. Их мало, а **virtual threads** может быть очень много.
 - При **blocking** происходит **unmount**, и **carrier thread** берёт другой **virtual thread**.
 - **virtual threads** дают масштаб для задач, которые ждут. Они не ускоряют долгие вычисления на процессоре.
+- Долгое вычисление держит **carrier thread** до конца, потому что **scheduler** не вытесняет **virtual thread**. Такие задачи отдают **thread pool** по числу ядер или делят на шаги с `Thread.yield()`.
+
+
+- Если долгий цикл крутится только в одном потоке, теряется 1 из 8 **carrier threads**, и остальные **virtual threads** работают дальше.
+
+- Если долгих циклов 8, заняты все **carrier threads**. 
+  - Тысячи остальных **virtual threads** стоят, даже те, которым нужна одна миллисекунда.
 
 [↑ К оглавлению](#toc)
 
@@ -653,26 +696,68 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson01.examples.Lesson01Ex
 <a id="lesson01-zadanie"></a>
 ## Задание
 
-Нужно написать класс `ThreadKindProbe`. Заготовка лежит в `src/main/java/ru/interview/loom/lessons/lesson01/ThreadKindProbe.java`. Каждый метод заготовки сейчас бросает `UnsupportedOperationException("TODO")`.
+<a id="lesson01-zadanie-situatsiya"></a>
+### Ситуация
 
-Метод `isVirtualInside` принимает **builder** потока. Он запускает поток из **builder**. Он возвращает то, что поток увидел через `Thread.currentThread().isVirtual()`.
+В уроке 1 вы узнали три отличия **virtual thread** от **platform thread**. Первое отличие: вид потока. Второе отличие: признак **daemon**. Третье отличие: **carrier thread**, на котором выполняется **virtual thread**.
 
-Метод `isDaemonInside` делает то же самое для `isDaemon()`.
+В задании вы проверяете эти три отличия на настоящих потоках. Для каждого отличия есть свой класс. Класс запускает поток и возвращает то, что поток сказал о себе.
 
-Метод `carrierNameInsideVirtualThread` запускает **virtual thread**. Он возвращает имя **carrier thread** из строки `Thread.currentThread().toString()`. Имя стоит после символа `@`.
+Поток говорит о себе через `Thread.currentThread()`. Этот ответ появляется внутри запущенного потока. Ответ нужен в основном потоке, который запустил поток. Поэтому ответ нужно передать между потоками.
 
-Ответ появляется в запущенном потоке, а метод должен вернуть его в основной поток. Для этого подойдёт `AtomicBoolean` или `AtomicReference`. Перед возвратом нужно дождаться потока методом `join()`.
+<a id="lesson01-zadanie-chto-napisat"></a>
+### Что нужно написать
 
-Тест задания называется `Lesson01ExerciseTest`. Он лежит в `src/test/java/ru/interview/loom/lessons/lesson01/Lesson01ExerciseTest.java`. Пока заготовка не написана, он падает. Это нормально.
+Заготовка класса это файл, в котором уже есть имена методов и их параметры. Тело каждого метода бросает `UnsupportedOperationException("TODO")`. Замените эту строку своим кодом. Имена классов, методов и параметров менять нельзя, потому что по ним тест находит ваш код.
 
-Запуск теста задания в командной строке Windows.
+Нужно доработать три класса. Все три лежат в папке `src/main/java/ru/interview/loom/lessons/lesson01/`. Пакет у всех трёх `ru.interview.loom.lessons.lesson01`.
+
+- Класс `ThreadKindProbe`. Метод `public boolean isVirtualInside(Thread.Builder builder) throws InterruptedException` запускает поток из **builder**. Он возвращает то, что поток увидел через `Thread.currentThread().isVirtual()`.
+- Класс `ThreadDaemonProbe`. Метод `public boolean isDaemonInside(Thread.Builder builder) throws InterruptedException` делает то же самое для `isDaemon()`.
+- Класс `CarrierNameProbe`. Метод `public String carrierNameInsideVirtualThread() throws InterruptedException` запускает **virtual thread**. Он возвращает имя **carrier thread** из строки `Thread.currentThread().toString()`.
+
+Параметр `builder` задаёт вид запускаемого потока. Тест передаёт `Thread.ofVirtual()` или `Thread.ofPlatform()`.
+
+Строка потока выглядит так: `VirtualThread[#26,Virtual-study]/runnable@ForkJoinPool-1-worker-1`. Имя **carrier thread** стоит после символа `@`. В этом примере это `ForkJoinPool-1-worker-1`.
+
+Правила для всех трёх методов.
+
+- Ответ появляется в запущенном потоке. Передайте его в основной поток через `AtomicBoolean` или `AtomicReference`.
+- Перед возвратом дождитесь потока методом `join()`. Без `join()` основной поток может прочитать ответ раньше, чем поток его запишет.
+- Другие классы и тесты менять не нужно.
+
+<a id="lesson01-zadanie-kak-proverit"></a>
+### Как проверить
+
+Для каждого класса есть свой тест. Все тесты лежат в папке `src/test/java/ru/interview/loom/lessons/lesson01/`.
+
+- `Lesson01ExerciseTest` проверяет `ThreadKindProbe`. Для `Thread.ofVirtual()` метод должен вернуть `true`. Для `Thread.ofPlatform()` метод должен вернуть `false`.
+- `Lesson01DaemonExerciseTest` проверяет `ThreadDaemonProbe`. Для `Thread.ofVirtual()` метод должен вернуть `true`. Для `Thread.ofPlatform().daemon(true)` он должен вернуть `true`. Для `Thread.ofPlatform().daemon(false)` он должен вернуть `false`.
+- `Lesson01CarrierExerciseTest` проверяет `CarrierNameProbe`. Имя должно начинаться с `ForkJoinPool-` и содержать слово `worker`.
+
+Пока заготовки не написаны, тесты падают. Это нормально.
+
+Запуск всех трёх тестов задания в командной строке Windows.
+
+```bat
+gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson01.*ExerciseTest"
+```
+
+Запуск одного теста задания.
 
 ```bat
 gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson01.Lesson01ExerciseTest"
 ```
 
-В IntelliJ IDEA откройте `Lesson01ExerciseTest` и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle. Если вы запускаете его иначе, откройте окно Gradle и выполните задачу `verification | exerciseTest`.
+В IntelliJ IDEA откройте нужный класс теста и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle. Если вы запускаете его иначе, откройте окно Gradle и выполните задачу `verification | exerciseTest`.
 
 Задание принято, когда все пять тестов зелёные.
+
+<a id="lesson01-zadanie-podskazka"></a>
+### Подсказка
+
+Метод `start` у `Thread.Builder` принимает `Runnable`, запускает поток и возвращает объект `Thread`. Этот объект нужен для `join()`.
+
+Чтобы вырезать имя **carrier thread**, найдите позицию символа `@` в строке методом `indexOf`. Возьмите всё, что стоит после этой позиции.
 
 [↑ К оглавлению](#toc)

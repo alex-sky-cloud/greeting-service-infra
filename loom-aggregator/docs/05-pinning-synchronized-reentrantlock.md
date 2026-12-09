@@ -18,6 +18,10 @@
 - [Ссылки](#lesson05-ssylki)
 - [Пример в тестах](#lesson05-primer-v-testakh)
 - [Задание](#lesson05-zadanie)
+  - [Ситуация](#lesson05-zadanie-situatsiya)
+  - [Что нужно написать](#lesson05-zadanie-chto-napisat)
+  - [Как проверить](#lesson05-zadanie-kak-proverit)
+  - [Подсказка](#lesson05-zadanie-podskazka)
 
 <a id="lesson05-teoriya"></a>
 ## Теория
@@ -87,12 +91,21 @@ public static void main(String[] args) throws InterruptedException {
 
 Тест ведёт себя по версии Java. На Java 27 сработает первая ветка. Вторая ветка описывает версии до Java 24. Её проверили вручную на JDK 21, там проба показала около 1200 миллисекунд.
 
-Отдельная JVM нужна потому, что размер **scheduler** для **virtual threads** задают системные свойства `jdk.virtualThreadScheduler.parallelism` и `jdk.virtualThreadScheduler.maxPoolSize`. Они читаются при старте, и в уже запущенных тестах их не поменять. Помощник `SingleCarrierRunner` запускает программу `PinProbe` из `src/test/resources/lessons/lesson05`.
+Отдельная JVM нужна потому, что размер **scheduler** для **virtual threads** задают системные свойства `jdk.virtualThreadScheduler.parallelism` и `jdk.virtualThreadScheduler.maxPoolSize`. Они читаются при старте, и в уже запущенных тестах их не поменять. Помощник `SingleCarrierRunner` запускает программу `PinProbe` из `src/test/java/ru/interview/loom/lessons/lesson05/examples`.
 
 <a id="lesson05-reentrantlock-ne-vyzyvaet-pinning"></a>
 ### `ReentrantLock` не вызывает **pinning**
 
 Ожидание на `ReentrantLock` не вызывает **pinning** ни в одной версии Java с **virtual threads**. Поток, который ждёт **lock** или спит внутри **lock**, выполняет **unmount**. Та же проба с **lock** укладывается в триста миллисекунд всегда.
+
+Почему `synchronized` и `ReentrantLock` ведут себя по-разному, видно из того, как они устроены.
+
+- `synchronized` это встроенный **monitor** JVM. Его реализует сама JVM в нативном коде, а не библиотека Java.
+- До Java 24 JVM записывала владельцем **monitor** **carrier thread**. Запись о захвате лежала на стеке этого **carrier thread**.
+- Поэтому JVM не могла выполнить **unmount** потока внутри `synchronized`. Иначе **monitor** остался бы у **carrier thread**, а тот начал бы выполнять другой **virtual thread**.
+- `ReentrantLock` это обычный Java-код из пакета `java.util.concurrent.locks`.
+- Владельцем **lock** он запоминает сам объект **virtual thread**, а не **carrier thread**.
+- Ждёт он через `LockSupport.park()`. Для **virtual thread** вызов `park()` означает **unmount**, и **carrier thread** освобождается.
 
 ```java
 public static void main(String[] args) throws InterruptedException {
@@ -297,28 +310,68 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson05.examples.Lesson05Ex
 <a id="lesson05-zadanie"></a>
 ## Задание
 
-Нужно написать класс `LockedCounter`. Заготовка лежит в `src/main/java/ru/interview/loom/lessons/lesson05/LockedCounter.java`.
+<a id="lesson05-zadanie-situatsiya"></a>
+### Ситуация
 
-В классе должно быть поле типа `ReentrantLock`. Методы со словом `synchronized` в классе не нужны.
+Урок 5 показал две вещи. Первая: до Java 24 `synchronized` вызывает **pinning**, а `ReentrantLock` не вызывает. Вторая: у `ReentrantLock` есть гибкость, которой нет у `synchronized`. Например, можно ждать **lock** ограниченное время.
 
-Метод `incrementWithSlowStep` берёт **lock**, спит заданное время, увеличивает счётчик на единицу и отпускает **lock**.
+В задании вы пишете счётчик на `ReentrantLock`. К нему добавляете два класса. Первый класс увеличивает счётчик, но ждёт **lock** ограниченное время. Второй класс удерживает **lock**, чтобы тест проверил первый класс.
 
-Метод `tryIncrement` ждёт **lock** не дольше заданного времени. Если **lock** получен, он увеличивает счётчик и возвращает `true`. Если время вышло, он возвращает `false` и счётчик не меняет.
+<a id="lesson05-zadanie-chto-napisat"></a>
+### Что нужно написать
 
-Метод `holdLock` берёт **lock**, выполняет переданный код и отпускает **lock**. Тест использует его, чтобы удержать **lock** и проверить `tryIncrement`.
+Заготовка класса это файл, в котором уже есть имена методов и их параметры. Тело каждого метода бросает `UnsupportedOperationException("TODO")`. Замените эту строку своим кодом. Имена классов, методов и параметров менять нельзя, потому что по ним тест находит ваш код.
 
-Метод `value` возвращает значение счётчика.
+Нужно доработать три класса. Все три лежат в папке `src/main/java/ru/interview/loom/lessons/lesson05/`. Пакет у всех `ru.interview.loom.lessons.lesson05`. Начните с `LockedCounter`, потому что два других класса работают с его **lock**.
 
-Тест задания называется `Lesson05ExerciseTest`. Он лежит в `src/test/java/ru/interview/loom/lessons/lesson05/Lesson05ExerciseTest.java`. Кроме поведения, он смотрит через рефлексию, что в классе есть поле `ReentrantLock` и нет методов `synchronized`.
+Класс `LockedCounter` хранит счётчик. В классе должно быть поле типа `ReentrantLock`. Методы со словом `synchronized` в классе не нужны. В классе три метода.
 
-Запуск теста задания в командной строке Windows.
+- `public void incrementWithSlowStep(Duration slowStep) throws InterruptedException` берёт **lock**, спит `slowStep`, увеличивает счётчик на единицу и отпускает **lock**. Сон под **lock** изображает медленный шаг работы.
+- `ReentrantLock lock()` возвращает **lock** этого счётчика. Метод без слова `public`, потому что им пользуются только классы того же пакета. Он должен возвращать всегда один и тот же объект.
+- `public long value()` возвращает значение счётчика.
+
+Класс `TimedCounterIncrement` увеличивает счётчик с ограниченным ожиданием. Конструктор `TimedCounterIncrement(LockedCounter counter)` в заготовке уже есть. Метод `public boolean tryIncrement(Duration maxWait) throws InterruptedException` ждёт **lock** счётчика не дольше `maxWait`.
+
+- Если **lock** получен, метод увеличивает счётчик на единицу, отпускает **lock** и возвращает `true`.
+- Если время вышло, метод возвращает `false` и счётчик не меняет.
+
+В `LockedCounter` нет метода, который просто увеличивает счётчик. Есть два пути. Первый путь: вызвать `incrementWithSlowStep` с нулевой паузой. `ReentrantLock` позволяет тому же потоку взять **lock** ещё раз. Второй путь: добавить в `LockedCounter` свой метод увеличения.
+
+Класс `CounterLockHolder` удерживает **lock**. Конструктор `CounterLockHolder(LockedCounter counter)` в заготовке уже есть. Метод `public void holdLock(Runnable whileHolding)` берёт **lock** счётчика, выполняет `whileHolding` и отпускает **lock**. Тест использует его, чтобы один поток держал **lock**, пока другой поток вызывает `tryIncrement`.
+
+Другие классы и тесты менять не нужно.
+
+<a id="lesson05-zadanie-kak-proverit"></a>
+### Как проверить
+
+Тестов два класса. Оба лежат в папке `src/test/java/ru/interview/loom/lessons/lesson05/`.
+
+- `Lesson05ExerciseTest` проверяет `LockedCounter`. В первой проверке сто **virtual threads** вызывают `incrementWithSlowStep` с паузой пять миллисекунд. Значение счётчика должно стать `100`. Во второй проверке тест смотрит через рефлексию, что в классе есть поле `ReentrantLock` и нет методов `synchronized`.
+- `Lesson05TryIncrementExerciseTest` проверяет `TimedCounterIncrement` и `CounterLockHolder` вместе. Один **virtual thread** удерживает **lock** через `holdLock`. Пока **lock** занят, `tryIncrement` с ожиданием пятьдесят миллисекунд должен вернуть `false`. Когда **lock** отпущен, `tryIncrement` с ожиданием пятьсот миллисекунд должен вернуть `true`. Значение счётчика после этого равно `1`.
+
+Пока заготовки не написаны, тесты падают. Это нормально.
+
+Запуск всех тестов задания в командной строке Windows.
+
+```bat
+gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson05.*ExerciseTest"
+```
+
+Запуск одного теста задания.
 
 ```bat
 gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson05.Lesson05ExerciseTest"
 ```
 
-В IntelliJ IDEA откройте `Lesson05ExerciseTest` и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle.
+В IntelliJ IDEA откройте нужный класс теста и нажмите зелёную кнопку рядом с названием класса. Тест запустится через Gradle.
 
 Задание принято, когда все три теста зелёные.
+
+<a id="lesson05-zadanie-podskazka"></a>
+### Подсказка
+
+Нужные приёмы показаны в теории этого урока. Смотрите разделы «Корректность счётчика» и «Гибкость `ReentrantLock`».
+
+Отпускайте **lock** в блоке `finally`. Если `tryLock` вернул `false`, **lock** не получен, и вызывать `unlock` нельзя.
 
 [↑ К оглавлению](#toc)
