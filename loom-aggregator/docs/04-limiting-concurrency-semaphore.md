@@ -1,6 +1,6 @@
 # Урок 4. Ограничение параллелизма через `Semaphore`
 
-После урока вы сможете ограничить число одновременных обращений к ресурсу, не используя **thread pool**.
+После урока вы сможете ограничить число одновременных обращений к ресурсу и обойтись при этом без **thread pool**.
 
 <a id="toc"></a>
 ## Оглавление
@@ -28,19 +28,19 @@
 <a id="lesson04-zachem-ogranichenie-esli-virtual-threads-deshevye"></a>
 ### Зачем ограничение, если **virtual threads** дешёвые
 
-**virtual threads** можно создавать сколько угодно. Но внешний ресурс этого не выдержит. База данных, биржа или чужой сервис принимают ограниченное число одновременных запросов.
+**virtual threads** можно создавать в любом количестве. Но внешний ресурс не выдержит любого количества запросов. База данных, биржа или чужой сервис принимают только ограниченное число одновременных запросов.
 
-**thread pool** раньше решал две задачи сразу.
+Раньше **thread pool** решал две задачи сразу.
 
-- Он вёл потоки.
-- Он заодно ограничивал нагрузку.
+- Он управлял потоками и использовал их повторно.
+- Своим размером он заодно ограничивал нагрузку на ресурс.
 
-С **virtual threads** **thread pool** не нужен, а ограничение остаётся. Для него есть отдельный инструмент. Это `Semaphore`.
+С **virtual threads** **thread pool** не нужен, но ограничение нагрузки по-прежнему нужно. Для ограничения есть отдельный инструмент. Это класс `Semaphore`.
 
 <a id="lesson04-chto-byvaet-bez-ogranicheniya"></a>
 ### Что бывает без ограничения
 
-Сначала посмотрим, что бывает без ограничения. Пятьдесят задач стартуют почти вместе и работают одновременно.
+Сначала посмотрим, что происходит без ограничения. Пример запускает пятьдесят задач через `Executors.newVirtualThreadPerTaskExecutor()`. Все задачи стартуют почти одновременно и работают одновременно.
 
 ```java
 public static void main(String[] args) {
@@ -98,19 +98,38 @@ static final class ConcurrencyMeter {
 
 *Без ограничения все задачи стартуют вместе и перегружают ресурс.*
 
-Задачи в этом примере создаёт помощник `ConcurrencyMeter`. Он считает, сколько задач работало одновременно. Помощник лежит в `src/test/java/ru/interview/loom/lessons/ConcurrencyMeter.java`.
+Задачи в этом примере выполняет помощник `ConcurrencyMeter`. Он считает, сколько задач работало одновременно. Помощник лежит в файле `src/test/java/ru/interview/loom/lessons/ConcurrencyMeter.java`.
 
 <a id="lesson04-permit-v-semaphore"></a>
 ### **permit** в `Semaphore`
 
-`Semaphore` хранит набор **permits**.
+Класс `Semaphore` объявлен в пакете `java.util.concurrent` и существует с Java 5. Javadoc описывает его так: «A counting semaphore. Conceptually, a semaphore maintains a set of permits. Each acquire blocks if necessary until a permit is available, and then takes it. Each release adds a permit, potentially releasing a blocking acquirer».
 
-- Поток берёт **permit** методом `acquire()`.
-- Он возвращает **permit** методом `release()`.
-- Если **permits** нет, поток ждёт.
-- Для **virtual thread** это ожидание дёшево.
+**permit** это разрешение на работу с ресурсом. Javadoc уточняет, что настоящих объектов **permit** нет: «no actual permit objects are used; the Semaphore just keeps a count of the number available and acts accordingly». Значит, `Semaphore` хранит только счётчик свободных **permits**.
 
-Пять **permits** значат, что одновременно работают не больше пяти задач.
+- Конструктор `Semaphore(int permits)` задаёт начальное число **permits**.
+- Метод `acquire()` берёт один **permit**. Если свободных **permits** нет, поток ждёт.
+- Метод `release()` возвращает один **permit**. Если кто-то ждёт, один из ожидающих потоков получает этот **permit**.
+
+Реализация лежит в том же классе `Semaphore`. Работу выполняет вложенный класс `Semaphore.Sync`, который наследует `AbstractQueuedSynchronizer` из пакета `java.util.concurrent.locks`.
+
+```java
+public void acquire() throws InterruptedException {
+    sync.acquireSharedInterruptibly(1);
+}
+
+public void release() {
+    sync.releaseShared(1);
+}
+```
+
+- Метод `acquire()` просит у `Sync` один **permit**.
+- Метод `release()` возвращает в `Sync` один **permit**.
+- Если **permit** нет, `AbstractQueuedSynchronizer` ставит поток в очередь и вызывает `LockSupport.park()`. Для **virtual thread** это означает **unmount**, поэтому ожидание дёшево.
+
+Посмотреть реализацию можно в IntelliJ IDEA. Поставь курсор на `acquire` в выражении `permits.acquire()` и нажми `Ctrl+B`. IDEA откроет класс `Semaphore` из исходников JDK.
+
+Пример создаёт `Semaphore` с пятью **permits**. Значит, одновременно работают не больше пяти задач.
 
 ```java
 public static void main(String[] args) {
@@ -170,16 +189,26 @@ static final class ConcurrencyMeter {
 
 Максимум одновременно работающих задач зависит от запуска, но не превышает пяти.
 
-Все пятьдесят задач выполнятся, но не больше пяти сразу.
+Все пятьдесят задач выполнятся, но одновременно работают не больше пяти задач.
 
 ![Semaphore с пятью permits пропускает не больше пяти задач сразу](images/lesson04-semaphore-permits.png)
 
 *`Semaphore` пропускает только столько задач, сколько есть **permits**.*
 
+Итак, мы ограничили число одновременных задач классом `Semaphore` из пакета `java.util.concurrent`. Метод `acquire()` берёт **permit**, метод `release()` возвращает его, а очередь ожидания ведёт `AbstractQueuedSynchronizer`.
+
 <a id="lesson04-release-v-finally"></a>
 ### `release` в `finally`
 
-Метод `release()` всегда пишут в блоке `finally`. Если задача упадёт, **permit** всё равно вернётся. Без `finally` потерянные **permits** со временем остановят все потоки.
+Метод `release()` всегда вызывают в блоке `finally`. Причина в том, что `Semaphore` не знает, какой поток взял **permit**. Javadoc говорит об этом так: «There is no requirement that a thread that releases a permit must have acquired that permit by calling acquire. Correct usage of a semaphore is established by programming convention in the application».
+
+- Если задача упадёт с исключением, блок `finally` всё равно выполнится и вернёт **permit**.
+- Без `finally` упавшая задача не вернёт **permit**.
+- Потерянные **permits** со временем закончатся, и тогда все потоки остановятся в `acquire()`.
+
+Число свободных **permits** показывает метод `availablePermits()` того же класса `Semaphore`.
+
+Пример берёт **permit**, бросает исключение и возвращает **permit** в `finally`.
 
 ```java
 public static void main(String[] args) throws InterruptedException {
@@ -204,10 +233,24 @@ public static void main(String[] args) throws InterruptedException {
 свободных permits: 1
 ```
 
+Итак, мы вернули **permit** методом `release()` в блоке `finally`. Метод `availablePermits()` класса `Semaphore` показал, что **permit** не потерялся.
+
+![Без finally permit Semaphore теряется после исключения, с finally release() возвращает permit](images/lesson04-release-in-finally.png)
+
+*Если задача в **virtual thread** упала до `release()`, **permit** потерян, и свободных **permits** становится меньше навсегда. `release()` в `finally` возвращает **permit** даже при исключении.*
+
 <a id="lesson04-tryacquire-s-timeout"></a>
 ### `tryAcquire` с **timeout**
 
-Ждать **permit** можно ограниченное время. Метод `tryAcquire` с **timeout** возвращает `false`, если **permit** не нашлось.
+Иногда ждать **permit** без ограничения нельзя. Тогда используют метод `tryAcquire(long timeout, TimeUnit unit)` класса `Semaphore`. Javadoc описывает результат так: «true if a permit was acquired and false if the waiting time elapsed before a permit was acquired».
+
+- Метод ждёт **permit** не дольше `timeout`.
+- Если **permit** освободился, метод забирает его и возвращает `true`.
+- Если время вышло, метод возвращает `false`.
+
+Внутри метод вызывает `sync.tryAcquireSharedNanos(1, unit.toNanos(timeout))`. Ожидание с ограничением времени тоже идёт через `AbstractQueuedSynchronizer`.
+
+Пример занимает единственный **permit** и пробует взять его ещё раз.
 
 ```java
 public static void main(String[] args) throws InterruptedException {
@@ -229,12 +272,20 @@ permit получен, пока он занят: false
 permit получен после release(): true
 ```
 
-После `release()` **permit** снова доступен.
+После вызова `release()` **permit** снова доступен, и `tryAcquire` возвращает `true`.
+
+Итак, мы ограничили время ожидания методом `tryAcquire(long timeout, TimeUnit unit)` класса `Semaphore`. Метод вернул `false`, пока **permit** был занят, и `true` после `release()`.
+
+![tryAcquire с timeout 100 мс возвращает true, если permit освободился вовремя, и false, если срок истёк](images/lesson04-tryacquire-timeout.png)
+
+*`tryAcquire` ждёт **permit** не дольше **timeout**. Если **permit** освободился вовремя, метод возвращает `true`. Если срок истёк, метод возвращает `false`, и **virtual thread** уходит без **permit**.*
 
 <a id="lesson04-ozhidanie-deshevoe"></a>
 ### Ожидание дешёвое
 
-Тысяча потоков может ждать десять **permits**. Девятьсот девяносто потоков стоят в очереди, и ни один из них не занимает **OS thread**.
+Ожидание **permit** для **virtual thread** стоит дёшево. Причина в том, что ожидание в `acquire()` доходит до `LockSupport.park()`, и **virtual thread** выполняет **unmount**.
+
+Пример запускает тысячу потоков, которые делят десять **permits**. Девятьсот девяносто потоков стоят в очереди, и ни один из них не занимает **OS thread**.
 
 ```java
 public static void main(String[] args) {
@@ -298,28 +349,31 @@ static final class ConcurrencyMeter {
 
 *Ожидание **permit** не занимает **OS thread**.*
 
+Итак, тысяча **virtual threads** ждала в методе `acquire()` класса `Semaphore`. Ожидающие потоки выполнили **unmount** и не заняли **OS threads**.
+
 <a id="lesson04-semaphore-i-thread-pool"></a>
 ### `Semaphore` и **thread pool**
 
-Руководство Oracle объясняет, что `Semaphore` и **thread pool** устроены одинаково. И там и там образуется очередь.
+Руководство Oracle объясняет, что `Semaphore` и **thread pool** устроены одинаково. В обоих случаях образуется очередь.
 
-- В **thread pool** ждут задачи.
-- У `Semaphore` ждут сами **virtual threads**.
+- В **thread pool** в очереди ждут задачи.
+- У `Semaphore` в очереди ждут сами **virtual threads**.
 
-Если ресурс уже защищён **thread pool**, например **connection pool** к базе, добавлять `Semaphore` сверху не нужно. **connection pool** сам работает как `Semaphore`.
+Отсюда следует практическое правило. Если ресурс уже защищён своим пулом, например **connection pool** к базе данных, добавлять `Semaphore` сверху не нужно. **connection pool** сам работает как `Semaphore`.
 
-В проекте loom-aggregator эта тема стоит в задании 4 из файла `TASKS.md`. Биржа принимает только два одновременных запроса. Для задания 4 нужен именно `Semaphore` в `ExternalServicesClient.stockQuote`.
+В проекте loom-aggregator эта тема стоит в задании 4 из файла `TASKS.md`. Биржа принимает только два одновременных запроса. Для задания 4 нужен именно `Semaphore` в методе `ExternalServicesClient.stockQuote`.
 
 [↑ К оглавлению](#toc)
 
 <a id="lesson04-vyvody"></a>
 ## Выводы
 
-- **virtual threads** можно создавать сколько угодно, но внешний ресурс всё равно нужно ограничивать.
-- Для ограничения нагрузки вместо **thread pool** берут `Semaphore`.
-- Поток берёт **permit** методом `acquire()` и обязан вернуть его в `finally`.
+- **virtual threads** можно создавать в любом количестве, но нагрузку на внешний ресурс всё равно нужно ограничивать.
+- Для ограничения нагрузки вместо **thread pool** берут класс `Semaphore` из пакета `java.util.concurrent`.
+- Поток берёт **permit** методом `acquire()` и обязан вернуть его методом `release()` в блоке `finally`.
+- Метод `tryAcquire` с **timeout** ждёт **permit** ограниченное время и возвращает `false`, если время вышло.
 - Ожидание **permit** для **virtual thread** дёшево и не занимает **OS thread**.
-- Если ресурс уже ограничен своим **thread pool**, второй `Semaphore` сверху не нужен.
+- Если ресурс уже ограничен своим пулом, второй `Semaphore` сверху не нужен.
 
 [↑ К оглавлению](#toc)
 
@@ -335,9 +389,9 @@ static final class ConcurrencyMeter {
 <a id="lesson04-primer-v-testakh"></a>
 ## Пример в тестах
 
-Примеры лежат в классе `Lesson04ExamplesTest`. Путь к нему `src/test/java/ru/interview/loom/lessons/lesson04/examples/Lesson04ExamplesTest.java`.
+Примеры этого урока лежат в классе `Lesson04ExamplesTest`. Путь к нему `src/test/java/ru/interview/loom/lessons/lesson04/examples/Lesson04ExamplesTest.java`.
 
-Тесты идут в порядке теории. Это `withoutLimitManyTasksRunTogether`, `semaphoreKeepsAtMostFiveTasksRunning`, `releaseInFinallyReturnsPermitAfterFailure`, `tryAcquireWithTimeoutGivesUpWhenNoPermits` и `thousandWaitingThreadsAreFine`.
+Тесты идут в том же порядке, что и разделы теории. Это `withoutLimitManyTasksRunTogether`, `semaphoreKeepsAtMostFiveTasksRunning`, `releaseInFinallyReturnsPermitAfterFailure`, `tryAcquireWithTimeoutGivesUpWhenNoPermits` и `thousandWaitingThreadsAreFine`.
 
 Запуск примеров в командной строке Windows.
 
@@ -355,22 +409,22 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson04.examples.Lesson04Ex
 <a id="lesson04-zadanie-situatsiya"></a>
 ### Ситуация
 
-Урок 4 показал, что **virtual threads** дешёвые, но внешний сервис может принимать только ограниченное число запросов одновременно. Чтобы не перегрузить сервис, число одновременно работающих задач ограничивают через `Semaphore`.
+Урок 4 показал, что **virtual threads** дешёвые, но внешний сервис может принимать только ограниченное число одновременных запросов. Чтобы не перегрузить сервис, число одновременно работающих задач ограничивают через `Semaphore`.
 
-В задании вы пишете один класс. Он получает список задач и лимит. Он запускает каждую задачу в своём **virtual thread**. Одновременно работает не больше задач, чем разрешает лимит.
+В задании вы пишете один класс. Класс получает список задач и лимит. Он запускает каждую задачу в своём **virtual thread**. Одновременно работает не больше задач, чем разрешает лимит.
 
 <a id="lesson04-zadanie-chto-napisat"></a>
 ### Что нужно написать
 
 Заготовка класса это файл, в котором уже есть имена методов и их параметры. Тело каждого метода бросает `UnsupportedOperationException("TODO")`. Замените эту строку своим кодом. Имена классов, методов и параметров менять нельзя, потому что по ним тест находит ваш код.
 
-Нужно доработать один класс `LimitedRunner`. Он лежит в `src/main/java/ru/interview/loom/lessons/lesson04/LimitedRunner.java`. Пакет `ru.interview.loom.lessons.lesson04`.
+Нужно доработать один класс `LimitedRunner`. Он лежит в файле `src/main/java/ru/interview/loom/lessons/lesson04/LimitedRunner.java`. Пакет класса `ru.interview.loom.lessons.lesson04`.
 
 Метод `public void runAll(List<Runnable> tasks, int limit) throws InterruptedException` должен делать следующее.
 
-- Он выполняет каждую задачу из `tasks` в своём **virtual thread**.
+- Метод выполняет каждую задачу из `tasks` в своём **virtual thread**.
 - Одновременно работает не больше `limit` задач. Для этого нужен `Semaphore`.
-- Он возвращается, когда все задачи закончились.
+- Метод возвращается, когда все задачи закончились.
 - Если одна задача бросила исключение, остальные задачи всё равно выполняются. **permit** при этом нужно вернуть в блоке `finally`.
 - Исключение упавшей задачи метод наружу не выбрасывает.
 
@@ -379,16 +433,19 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson04.examples.Lesson04Ex
 <a id="lesson04-zadanie-kak-proverit"></a>
 ### Как проверить
 
-Тест называется `Lesson04ExerciseTest`. Он лежит в `src/test/java/ru/interview/loom/lessons/lesson04/Lesson04ExerciseTest.java`.
+Тест называется `Lesson04ExerciseTest`. Он лежит в файле `src/test/java/ru/interview/loom/lessons/lesson04/Lesson04ExerciseTest.java`.
 
-Тест использует двух помощников из папки `src/test/java/ru/interview/loom/lessons/`. Помощник `ConcurrencyMeter` считает, сколько задач работало одновременно. Помощник `VirtualThreadAudit` запоминает, в каком потоке выполнилась задача. Писать их не нужно.
+Тест использует двух помощников из папки `src/test/java/ru/interview/loom/lessons/`. Писать их не нужно.
+
+- Помощник `ConcurrencyMeter` считает, сколько задач работало одновременно.
+- Помощник `VirtualThreadAudit` запоминает, в каком потоке выполнилась задача.
 
 Тест состоит из пяти проверок.
 
-- Сорок задач по тридцать миллисекунд идут с лимитом `4`. Все сорок задач должны завершиться. Одновременно не должно работать больше четырёх.
+- Сорок задач по тридцать миллисекунд идут с лимитом `4`. Все сорок задач должны завершиться. Одновременно не должно работать больше четырёх задач.
 - Те же сорок задач должны работать параллельно. Одновременно должны работать не меньше двух задач. Так тест ловит решение, которое запускает задачи по одной.
 - Каждая из двух задач должна выполниться в **virtual thread**.
-- Первая из трёх задач бросает исключение, лимит равен `1`. Все три задачи должны выполниться. Если **permit** не вернулся, остальные задачи зависнут. Поэтому у этой проверки ограничение времени десять секунд.
+- Первая из трёх задач бросает исключение, а лимит равен `1`. Все три задачи должны выполниться. Если **permit** не вернулся, остальные задачи зависнут. Поэтому у этой проверки есть ограничение времени в десять секунд.
 - Для пустого списка метод должен сразу вернуться.
 
 Пока заготовка не написана, тест падает. Это нормально.
@@ -408,6 +465,6 @@ gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson04.Lesson04Exe
 
 Нужные приёмы показаны в теории этого урока. Смотрите разделы «**permit** в `Semaphore`» и «`release` в `finally`».
 
-Чтобы дождаться всех задач, закройте **executor**, как в уроке 2.
+Чтобы дождаться всех задач, закройте **executor** так же, как в уроке 2.
 
 [↑ К оглавлению](#toc)

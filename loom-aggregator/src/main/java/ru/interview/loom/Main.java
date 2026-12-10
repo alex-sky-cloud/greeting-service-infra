@@ -6,28 +6,38 @@ import java.util.stream.Stream;
 public class Main {
 
     public static void main(String[] args) throws InterruptedException {
+        // пример 1: нумерация через name(prefix, start)
+        Thread.Builder builder = Thread.ofVirtual().name("worker-", 0);
 
-        // Оставляем в scheduler ровно один carrier thread, для этого java процесс будет запущен с опцией
-        System.setProperty("jdk.virtualThreadScheduler.parallelism", "1");
-        System.setProperty("jdk.virtualThreadScheduler.maxPoolSize", "1");
+        Thread[] threads = new Thread[3];
 
-        long startedAt = System.nanoTime();
+        // три virtual thread получают worker-0, worker-1, worker-2
+        for (int service = 1; service <= 3; service++) {
+            int serviceNumber = service;
 
-        // Первый virtual thread полсекунды считает на процессоре и ничего не ждёт
-        Thread busyThread = Thread.ofVirtual().start(() -> {
-            long busyUntil = System.nanoTime() + 500_000_000L;
-            while (System.nanoTime() < busyUntil) { // цикл будет работать пока не пройдет 0.5 с (500_000_000 nanoSeconds)
+            threads[service - 1] = builder.start(() -> {
+                try {
+                    Thread.sleep(serviceNumber * 100);
+                } catch (InterruptedException e) {
+                    System.out.println(e.getMessage());
+                }
 
-            }
-        });
+                System.out.println(Thread.currentThread().getName() + " вызвал сервис " + serviceNumber);
+            });
+        }
 
-        // Второй virtual thread печатает, сколько он ждал carrier thread
-        Thread waitingThread = Thread.ofVirtual().start(() -> {
-            long waitedMillis = (System.nanoTime() - startedAt) / 1_000_000;
-            System.out.println("второй поток начал работу через, мс: " + waitedMillis);
-        });
+        // ждём все три потока
+        for (Thread thread : threads) {
+            thread.join();
+        }
 
-        busyThread.join();
-        waitingThread.join();
+        // пример 2: unstarted берёт заданное имя и передаёт его новому потоку
+        Thread reportThread = Thread.ofVirtual().name("report-worker").unstarted(() -> System.out.println("выполняется в " + Thread.currentThread().getName()));
+
+        // поток создан, но ещё не запущен, имя у него уже есть
+        System.out.println("имя: " + reportThread.getName() + ", состояние: " + reportThread.getState());
+
+        reportThread.start();
+        reportThread.join();
     }
 }

@@ -1,6 +1,6 @@
 # Урок 3. Много **blocking** задач и почему **thread pool** не нужен
 
-После урока вы сможете запустить десятки тысяч **blocking** задач и объяснить, почему **thread pool** для них не нужен.
+После урока вы сможете запустить десятки тысяч **blocking** задач. Вы также сможете объяснить, почему для таких задач на **virtual threads** **thread pool** не нужен.
 
 <a id="toc"></a>
 ## Оглавление
@@ -29,25 +29,33 @@
 <a id="lesson03-chto-takoe-blocking-zadacha"></a>
 ### Что такое **blocking** задача
 
-**blocking** задача большую часть времени ждёт. Она ждёт ответ сервера, строку из базы или элемент очереди. Пока задача ждёт, её поток ничего не делает.
+**blocking** задача это задача, которая большую часть времени ждёт, а не считает.
+
+- Она ждёт ответ сервера.
+- Она ждёт строку из базы данных.
+- Она ждёт элемент из очереди.
+
+Пока задача ждёт, её поток не выполняет полезной работы. Вопрос в том, сколько стоит такое ожидание для разных видов потоков.
 
 <a id="lesson03-pochemu-thread-pool-nuzhen-dlya-platform-threads"></a>
 ### Почему **thread pool** нужен для **platform threads**
 
-С **platform threads** такое ожидание дорого.
+Для **platform threads** ожидание стоит дорого.
 
-- **OS threads** мало, поэтому их берегут и собирают в **thread pool**.
-- Размер **thread pool** ограничивает число задач, которые ждут одновременно.
+- Каждый **platform thread** занимает один **OS thread** на всё время своей жизни. Ожидающий **platform thread** тоже держит свой **OS thread**.
+- **OS threads** дорогие, и их можно создать немного. Поэтому их берегут и используют повторно в **thread pool**.
+- Размер **thread pool** ограничивает число задач, которые могут ждать одновременно.
 
 <a id="lesson03-pochemu-thread-pool-ne-nuzhen-dlya-virtual-threads"></a>
 ### Почему **thread pool** не нужен для **virtual threads**
 
-С **virtual threads** всё иначе.
+Для **virtual threads** ожидание стоит дёшево.
 
-- Ожидающий **virtual thread** освобождает **carrier thread** и почти ничего не стоит.
-- Поэтому на каждую задачу берут свой собственный **virtual thread**.
+- Когда **virtual thread** входит в **blocking**, он выполняет **unmount** и освобождает **carrier thread**.
+- Сам **virtual thread** в это время хранится как объект в **heap** и почти ничего не стоит.
+- Поэтому на каждую задачу создают свой собственный **virtual thread**, а повторно потоки не используют.
 
-Правило звучит так.
+Из этого следует правило.
 
 - Каждая задача получает свой поток.
 - **virtual threads** не помещают в **thread pool**.
@@ -55,7 +63,27 @@
 <a id="lesson03-desyat-tysyach-zadach-so-snom"></a>
 ### Десять тысяч задач со сном
 
-Проверим это на цифрах. Десять тысяч задач спят по одной секунде каждая.
+Проверим правило на цифрах. Задачу ожидания здесь изображает метод `Thread.sleep(Duration duration)`.
+
+- Метод объявлен в классе `java.lang.Thread` и появился в Java 19.
+- Javadoc описывает его так: «Causes the currently executing thread to sleep (temporarily cease execution) for the specified duration, subject to the precision and accuracy of system timers and schedulers».
+
+Внутри `Thread.sleep` вызывает закрытый метод `sleepNanos`. Этот метод проверяет, какой поток сейчас работает:
+
+```java
+if (currentThread() instanceof VirtualThread vthread) {
+    vthread.sleepNanos(nanos);
+} else {
+    sleepNanos0(nanos);
+}
+```
+
+- Для **platform thread** вызывается нативный метод `sleepNanos0`, и **OS thread** спит вместе с потоком.
+- Для **virtual thread** вызывается метод `sleepNanos` класса `java.lang.VirtualThread`. Он вызывает `parkNanos`, и **virtual thread** выполняет **unmount**.
+
+Посмотреть реализацию можно в IntelliJ IDEA. Поставь курсор на `sleep` в выражении `Thread.sleep(...)` и нажми `Ctrl+B`. IDEA откроет класс `Thread`. Метод `VirtualThread.sleepNanos` лежит в файле `VirtualThread.java` того же пакета `java.lang`.
+
+Пример запускает десять тысяч задач через `Executors.newVirtualThreadPerTaskExecutor()`. Каждая задача спит одну секунду.
 
 ```java
 public static void main(String[] args) {
@@ -86,16 +114,25 @@ public static void main(String[] args) {
 
 Время зависит от машины.
 
-Все задачи укладываются примерно в секунду. **thread pool** из двухсот **platform threads** прошёл бы их за пятьдесят секунд. В тесте стоит запас до восьми секунд на случай медленной машины.
+Все задачи укладываются примерно в одну секунду, потому что все десять тысяч потоков спят одновременно. **thread pool** из двухсот **platform threads** прошёл бы эти задачи за пятьдесят секунд. В тесте стоит запас до восьми секунд на случай медленной машины.
 
 ![Десять тысяч virtual threads спят одновременно около одной секунды, carrier threads свободны](images/lesson03-ten-thousand-sleep.png)
 
 *Десять тысяч спящих задач укладываются примерно в одну секунду.*
 
+Итак, мы запустили десять тысяч **blocking** задач через `Executors.newVirtualThreadPerTaskExecutor()`. Метод `Thread.sleep` из класса `java.lang.Thread` передал ожидание в `VirtualThread.sleepNanos`, и каждый поток выполнил **unmount**.
+
 <a id="lesson03-sravnenie-s-fixed-thread-pool"></a>
 ### Сравнение с **fixed thread pool**
 
-Сравним с **fixed thread pool**. **thread pool** из десяти потоков проходит сто задач десятью волнами по сто миллисекунд. Это тысяча миллисекунд. **virtual threads** справляются быстрее.
+Теперь сравним **virtual threads** с **fixed thread pool**. **fixed thread pool** это **thread pool** с постоянным числом **platform threads**.
+
+**fixed thread pool** создаёт статический метод `Executors.newFixedThreadPool(int nThreads)`. Метод объявлен в классе `java.util.concurrent.Executors`. Javadoc описывает его так: «Creates a thread pool that reuses a fixed number of threads operating off a shared unbounded queue. At any point, at most nThreads threads will be active processing tasks. If additional tasks are submitted when all threads are active, they will wait in the queue until a thread is available».
+
+- Метод возвращает объект класса `ThreadPoolExecutor`.
+- Если все потоки заняты, новые задачи ждут в очереди.
+
+Пример запускает сто задач по сто миллисекунд двумя способами. **thread pool** из десяти потоков проходит сто задач десятью волнами по сто миллисекунд. Это тысяча миллисекунд. **virtual threads** выполняют все задачи сразу.
 
 ```java
 public static void main(String[] args) {
@@ -134,10 +171,16 @@ virtual threads, мс:   110
 
 *Такой **fixed thread pool** идёт волнами, **virtual threads** работают сразу.*
 
+Итак, мы сравнили `Executors.newFixedThreadPool(10)` и `Executors.newVirtualThreadPerTaskExecutor()` из класса `java.util.concurrent.Executors`. В **fixed thread pool** задачи ждут свободный поток в очереди, а **virtual threads** ждут все вместе.
+
 <a id="lesson03-kazhdaya-zadacha-poluchaet-svoy-potok"></a>
 ### Каждая задача получает свой поток
 
-Каждая задача действительно получает отдельный поток. Тысяча задач даёт тысячу разных идентификаторов.
+Теперь проверим, что каждая задача действительно получает отдельный поток. Для этого задача запоминает идентификатор своего потока.
+
+Идентификатор возвращает метод `threadId()`. Метод объявлен в классе `java.lang.Thread` и появился в Java 19. Javadoc описывает его так: «Returns the identifier of this Thread. The thread ID is a positive long number generated when this thread was created. The thread ID is unique and remains unchanged during its lifetime».
+
+Пример запускает тысячу задач. Идентификаторы потоков собираются в потокобезопасное множество из `ConcurrentHashMap.newKeySet()`.
 
 ```java
 public static void main(String[] args) {
@@ -162,14 +205,44 @@ public static void main(String[] args) {
 разных потоков на 1000 задач: 1000
 ```
 
+Итак, мы получили тысячу разных идентификаторов через метод `threadId()` класса `java.lang.Thread`. Значит, `Executors.newVirtualThreadPerTaskExecutor()` создал новый поток на каждую задачу.
+
 <a id="lesson03-deshevyy-blocking"></a>
 ### Дешёвый **blocking**
 
-**blocking** для **virtual thread** можно вызвать любым стандартным способом. Это `sleep`, `join`, сетевой ввод и вывод, а также ожидание в очереди. Для **virtual thread** все они дёшевы, потому что выполняют **unmount**.
+Для **virtual thread** дёшев не только `sleep`. Любой стандартный способ ожидания тоже выполняет **unmount**.
 
-Есть исключение. Многие операции с файлами не выполняют **unmount** и держат **carrier thread**. Тогда JDK временно увеличивает число **carrier threads**. Это описывает JEP 444.
+- Это `Thread.sleep`.
+- Это `Thread.join`.
+- Это сетевой ввод и вывод.
+- Это ожидание в очереди.
 
-Например, тысяча потребителей ждёт элемент в `take()`. Потом производитель кладёт в очередь тысячу чисел. Все потребители получают по одному числу.
+Рассмотрим механизм на примере пакета `java.util.concurrent`. Ожидание в его классах в итоге вызывает `LockSupport.park()` из пакета `java.util.concurrent.locks`. Для **virtual thread** этот метод передаёт управление в `VirtualThread.park()`, и поток выполняет **unmount**.
+
+У этого правила есть исключение. Операции с файлами не выполняют **unmount**. Пока **virtual thread** читает файл или пишет в него, он держит **carrier thread**.
+
+JEP 444 говорит, что в этом случае JDK временно увеличивает число **carrier threads**. Это называется компенсацией. В JDK 27 компенсация остаётся только для операций с файлами, которые могут блокироваться надолго.
+
+- Компенсацию включает метод `Blocker.begin()` из класса `jdk.internal.misc.Blocker`. Метод вызывает `CarrierThread.beginBlocking()`, и **scheduler** может добавить один **carrier thread** на время операции.
+- У метода есть вариант `Blocker.begin(boolean blocking)`. Если аргумент равен `false`, компенсации нет.
+- Класс `sun.nio.ch.FileChannelImpl` вызывает при чтении `Blocker.begin(direct)`. Флаг `direct` означает чтение в обход кэша ОС. При обычном чтении флаг равен `false`, поэтому компенсации нет.
+- При записи `FileChannelImpl` вызывает `Blocker.begin(sync || direct)`. Компенсация есть только при синхронной записи или записи в обход кэша.
+- Методы `FileChannel.force` и `FileChannel.lock` вызывают `Blocker.begin()` без условий. Они всегда включают компенсацию.
+- Метод `FileInputStream.read()` вызывает native метод `read0()` и `Blocker` не использует.
+
+Обычное чтение файла обычно берёт данные из кэша ОС и заканчивается быстро. Поэтому JDK 27 не добавляет **carrier thread** на каждое такое чтение. Пока чтение идёт, **carrier thread** всё равно занят.
+
+Посмотреть код можно в IntelliJ IDEA. Нажми `Ctrl+N`, включи поиск по классам JDK и введи `FileChannelImpl`. В методе `read(ByteBuffer)` найди строку `Blocker.begin(direct)`.
+
+Рассмотрим ожидание в очереди. Очередь здесь это объект класса `java.util.concurrent.LinkedBlockingQueue`. Метод `take()` этого класса забирает элемент из очереди. Если очередь пуста, метод ждёт.
+
+- Внутри `take()` ждёт на условии `notEmpty.await()`. Это условие связано с `ReentrantLock`.
+- Метод `await()` в итоге вызывает `LockSupport.park()`.
+- Поэтому ожидающий **virtual thread** выполняет **unmount** и не занимает **OS thread**.
+
+Посмотреть реализацию можно в IntelliJ IDEA. Поставь курсор на `take` в выражении `queue::take` и нажми `Ctrl+Alt+B`, затем выбери класс `LinkedBlockingQueue`.
+
+Пример запускает тысячу потребителей, и каждый ждёт элемент в `take()`. Потом производитель кладёт в очередь тысячу чисел. Каждый потребитель получает одно число.
 
 ```java
 public static void main(String[] args) throws Exception {
@@ -199,28 +272,34 @@ public static void main(String[] args) throws Exception {
 сумма полученных чисел: 500500
 ```
 
-Сумма всех чисел от одного до тысячи равна пятистам тысячам пятистам.
+Сумма всех чисел от одного до тысячи равна пятистам тысячам пятистам. Значит, каждый потребитель получил своё число.
 
 ![Тысяча virtual threads ждёт в take, ни один не занимает OS thread](images/lesson03-waiting-in-queue.png)
 
 *Ожидание в очереди не занимает **OS thread**.*
 
+Итак, мы заставили тысячу **virtual threads** ждать в методе `take()` класса `java.util.concurrent.LinkedBlockingQueue`. Ожидание дошло до `LockSupport.park()`, и потоки выполнили **unmount**.
+
 <a id="lesson03-granitsa-dlya-vychisleniy-na-protsessore"></a>
 ### Граница для вычислений на процессоре
 
-Есть граница, о которой нужно помнить. **virtual threads** не ускоряют вычисления на процессоре. Если задача считает, а не ждёт, число **carrier threads** остаётся ограниченным, и выигрыша нет. Для таких задач нужен обычный **thread pool** по числу ядер.
+У этого правила есть граница. **virtual threads** не ускоряют вычисления на процессоре.
 
-В проекте loom-aggregator это уже работает. Настройка `spring.threads.virtual.enabled` в `application.yaml` включает **virtual thread** на каждый запрос Tomcat. **thread pool** обработчиков запросов в приложении нет.
+- Задача, которая считает, не входит в **blocking** и не выполняет **unmount**.
+- Число **carrier threads** ограничено числом ядер, поэтому выигрыша нет.
+- Для таких задач нужен обычный **thread pool** по числу ядер.
+
+В проекте loom-aggregator это правило уже работает. Настройка `spring.threads.virtual.enabled` в файле `application.yaml` включает **virtual thread** на каждый запрос Tomcat. Поэтому **thread pool** обработчиков запросов в приложении нет.
 
 [↑ К оглавлению](#toc)
 
 <a id="lesson03-vyvody"></a>
 ## Выводы
 
-- **blocking** задача большую часть времени ждёт, и её поток в этот момент ничего не делает.
+- **blocking** задача большую часть времени ждёт, и её поток в это время не выполняет полезной работы.
 - Для **platform threads** ожидание дорого, поэтому их собирают в **thread pool**.
-- **virtual thread** при ожидании освобождает **carrier thread**, поэтому каждую задачу запускают в своём потоке и не кладут **virtual threads** в **thread pool**.
-- Десять тысяч задач со сном по секунде укладываются примерно в одну секунду.
+- **virtual thread** при ожидании освобождает **carrier thread**. Поэтому каждую задачу запускают в своём потоке и не кладут **virtual threads** в **thread pool**.
+- Десять тысяч задач со сном по одной секунде укладываются примерно в одну секунду.
 - **virtual threads** не ускоряют вычисления на процессоре. Для таких задач нужен **thread pool** по числу ядер.
 
 [↑ К оглавлению](#toc)
@@ -237,9 +316,9 @@ public static void main(String[] args) throws Exception {
 <a id="lesson03-primer-v-testakh"></a>
 ## Пример в тестах
 
-Примеры лежат в классе `Lesson03ExamplesTest`. Путь к нему `src/test/java/ru/interview/loom/lessons/lesson03/examples/Lesson03ExamplesTest.java`.
+Примеры этого урока лежат в классе `Lesson03ExamplesTest`. Путь к нему `src/test/java/ru/interview/loom/lessons/lesson03/examples/Lesson03ExamplesTest.java`.
 
-Тесты идут в порядке теории. Это `tenThousandSleepingTasksFinishInAboutOneSecond`, `fixedPoolMakesBlockingTasksWaitInTurn`, `everyTaskGetsItsOwnThread` и `thousandConsumersWaitOnQueueWithoutPool`.
+Тесты идут в том же порядке, что и разделы теории. Это `tenThousandSleepingTasksFinishInAboutOneSecond`, `fixedPoolMakesBlockingTasksWaitInTurn`, `everyTaskGetsItsOwnThread` и `thousandConsumersWaitOnQueueWithoutPool`.
 
 Запуск примеров в командной строке Windows.
 
@@ -247,7 +326,7 @@ public static void main(String[] args) throws Exception {
 gradlew.bat test --tests "ru.interview.loom.lessons.lesson03.examples.Lesson03ExamplesTest"
 ```
 
-В IntelliJ IDEA откройте файл класса и нажмите зелёную кнопку рядом с названием класса. Тест с десятью тысячами задач идёт около секунды.
+В IntelliJ IDEA откройте файл класса и нажмите зелёную кнопку рядом с названием класса. Тест с десятью тысячами задач идёт около одной секунды.
 
 [↑ К оглавлению](#toc)
 
@@ -257,19 +336,28 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson03.examples.Lesson03Ex
 <a id="lesson03-zadanie-situatsiya"></a>
 ### Ситуация
 
-Урок 3 показал, что для **blocking** задач на **virtual threads** не нужен **thread pool**. Каждая задача получает свой **virtual thread**. Тысячи спящих задач не мешают друг другу.
+Урок 3 показал, что для **blocking** задач на **virtual threads** **thread pool** не нужен. Каждая задача получает свой **virtual thread**. Тысячи спящих задач не мешают друг другу.
 
-В задании задача только спит заданное время. Это заменяет ожидание ответа от внешнего сервиса. Вы пишете три класса. Каждый запускает много таких задач, но возвращает своё. Первый класс считает завершённые задачи. Второй класс складывает номера задач. Третий класс считает, сколько разных потоков выполнили задачи.
+В задании каждая задача только спит заданное время. Сон заменяет ожидание ответа от внешнего сервиса.
+
+Вы пишете три класса. Каждый класс запускает много таких задач, но возвращает свой результат.
+
+- Первый класс считает завершённые задачи.
+- Второй класс складывает номера задач.
+- Третий класс считает, сколько разных потоков выполнили задачи.
 
 <a id="lesson03-zadanie-chto-napisat"></a>
 ### Что нужно написать
 
 Заготовка класса это файл, в котором уже есть имена методов и их параметры. Тело каждого метода бросает `UnsupportedOperationException("TODO")`. Замените эту строку своим кодом. Имена классов, методов и параметров менять нельзя, потому что по ним тест находит ваш код.
 
-Нужно доработать три класса. Все три лежат в папке `src/main/java/ru/interview/loom/lessons/lesson03/`. Пакет у всех `ru.interview.loom.lessons.lesson03`.
+Нужно доработать три класса. Все три класса лежат в папке `src/main/java/ru/interview/loom/lessons/lesson03/`. Пакет у всех классов `ru.interview.loom.lessons.lesson03`.
 
 - Класс `BlockingTasks`. Метод `public int runAll(int taskCount, Duration pause) throws InterruptedException` запускает `taskCount` задач. Каждая задача спит `pause` и завершается. Метод возвращает число задач, которые завершились.
-- Класс `IndexedBlockingTasks`. Метод `public long sumOfIndexes(int taskCount, Duration pause) throws InterruptedException, ExecutionException` запускает `taskCount` задач с номерами от нуля. Задача с номером `i` спит `pause` и возвращает `i`. Метод возвращает сумму всех номеров. Результат задачи приходит через `Future.get()`, поэтому метод объявляет `ExecutionException`.
+- Класс `IndexedBlockingTasks`. Метод `public long sumOfIndexes(int taskCount, Duration pause) throws InterruptedException, ExecutionException` запускает `taskCount` задач с номерами от нуля.
+  - Задача с номером `i` спит `pause` и возвращает `i`.
+  - Метод возвращает сумму всех номеров.
+  - Результат задачи приходит через `Future.get()`, поэтому метод объявляет `ExecutionException`.
 - Класс `DistinctThreadCounter`. Метод `public int countDistinctThreads(int taskCount, Duration pause) throws InterruptedException` запускает `taskCount` задач. Каждая задача запоминает идентификатор своего потока и спит `pause`. Метод возвращает число разных потоков.
 
 Правила для всех трёх методов.
@@ -283,7 +371,9 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson03.examples.Lesson03Ex
 
 Для каждого класса есть свой тест. Все тесты лежат в папке `src/test/java/ru/interview/loom/lessons/lesson03/`.
 
-- `Lesson03ExerciseTest` проверяет `BlockingTasks`. В первом тесте метод запускает десять тысяч задач по одной секунде. Он должен вернуть `10000` и уложиться меньше чем в восемь секунд. Во втором тесте метод запускает ноль задач и должен вернуть `0`.
+- `Lesson03ExerciseTest` проверяет `BlockingTasks`.
+  - В первом тесте метод запускает десять тысяч задач по одной секунде. Метод должен вернуть `10000` и уложиться меньше чем в восемь секунд.
+  - Во втором тесте метод запускает ноль задач и должен вернуть `0`.
 - `Lesson03IndexedExerciseTest` проверяет `IndexedBlockingTasks`. Метод запускает сто задач с номерами от `0` до `99`. Он должен вернуть `4950`.
 - `Lesson03DistinctThreadsExerciseTest` проверяет `DistinctThreadCounter`. Метод запускает тысячу задач. Он должен вернуть `1000`, потому что каждая задача выполняется в своём потоке.
 
@@ -308,8 +398,12 @@ gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson03.Lesson03Exe
 <a id="lesson03-zadanie-podskazka"></a>
 ### Подсказка
 
-Задачи выполняются в разных потоках одновременно. Поэтому для счёта и для набора идентификаторов нужны потокобезопасные средства. Подойдёт атомарный счётчик или потокобезопасное множество. Обычный `ArrayList` или `HashSet` не подходит.
+Задачи выполняются в разных потоках одновременно. Поэтому для счёта и для набора идентификаторов нужны потокобезопасные средства.
 
-Идентификатор потока возвращает метод `threadId()`. Как каждая задача получает свой поток, показывает раздел «Каждая задача получает свой поток».
+- Для счёта подойдёт атомарный счётчик, например `AtomicInteger`.
+- Для идентификаторов подойдёт потокобезопасное множество, например `ConcurrentHashMap.newKeySet()`.
+- Обычный `ArrayList` или `HashSet` не подходит.
+
+Идентификатор потока возвращает метод `threadId()` класса `Thread`. Как каждая задача получает свой поток, показывает раздел «Каждая задача получает свой поток».
 
 [↑ К оглавлению](#toc)
