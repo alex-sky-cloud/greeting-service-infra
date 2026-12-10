@@ -1,43 +1,19 @@
 package ru.interview.loom;
 
+import java.util.List;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 public class Main {
 
-    public static void main(String[] args) throws InterruptedException {
-        // пример 1: нумерация через name(prefix, start)
-        Thread.Builder builder = Thread.ofVirtual().name("worker-", 0);
+    public static void main(String[] args) {
+        ThreadFactory factory = Thread.ofVirtual().name("worker-", 0).factory();
 
-        Thread[] threads = new Thread[3];
+        Thread first = factory.newThread(() -> { });
+        Thread second = factory.newThread(() -> { });
 
-        // три virtual thread получают worker-0, worker-1, worker-2
-        for (int service = 1; service <= 3; service++) {
-            int serviceNumber = service;
-
-            threads[service - 1] = builder.start(() -> {
-                try {
-                    Thread.sleep(serviceNumber * 100);
-                } catch (InterruptedException e) {
-                    System.out.println(e.getMessage());
-                }
-
-                System.out.println(Thread.currentThread().getName() + " вызвал сервис " + serviceNumber);
-            });
-        }
-
-        // ждём все три потока
-        for (Thread thread : threads) {
-            thread.join();
-        }
-
-        // пример 2: unstarted берёт заданное имя и передаёт его новому потоку
-        Thread reportThread = Thread.ofVirtual().name("report-worker").unstarted(() -> System.out.println("выполняется в " + Thread.currentThread().getName()));
-
-        // поток создан, но ещё не запущен, имя у него уже есть
-        System.out.println("имя: " + reportThread.getName() + ", состояние: " + reportThread.getState());
-
-        reportThread.start();
-        reportThread.join();
+        System.out.println("первый поток: " + first.getName() + ", состояние " + first.getState());
+        System.out.println("второй поток: " + second.getName() + ", состояние " + second.getState());
     }
 }

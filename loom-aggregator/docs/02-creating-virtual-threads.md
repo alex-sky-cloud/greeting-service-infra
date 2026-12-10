@@ -11,7 +11,7 @@
   - [Имя потока](#lesson02-imya-potoka)
   - [Короткий способ](#lesson02-korotkiy-sposob)
   - [factory](#lesson02-factory)
-  - [Один поток на задачу в executor](#lesson02-odin-potok-na-zadachu-v-executor)
+  - [Executor для группы задач на virtual threads](#lesson02-odin-potok-na-zadachu-v-executor)
   - [close ждёт все задачи](#lesson02-close-zhdet-vse-zadachi)
   - [Имена в executor](#lesson02-imena-v-executor)
 - [Выводы](#lesson02-vyvody)
@@ -153,7 +153,7 @@ name(String name)
 
 - `name(String name)` задаёт одно и то же имя всем потокам, которые создаст этот **builder** и **отключает** `нумерацию` виртуальных потоков.
   - Номер к имени не дописывается.
-  - Это удобно, когда **builder** создаёт один поток, однако ниже `показана` **проблема**, когда один `Builde`r используется для создания **нескольких** `виртуальных потоков`.
+  - Это удобно, когда **builder** создаёт один поток, однако ниже `показана` **проблема**, когда один `Builder` используется для создания **нескольких** `виртуальных потоков`.
   
 ```java
 
@@ -161,28 +161,28 @@ public static void main(String[] args) throws InterruptedException {
   // один builder с именем без номера
   Thread.Builder builder = Thread.ofVirtual().name("report-worker");
 
-  Thread[] threads = new Thread[3];
+  // внешние сервисы, с которых собираем данные
+  List<String> services = List.of("users", "orders", "payments");
 
-  // три virtual thread из одного builder, у каждого свой «сервис»
-  for (int service = 1; service <= 3; service++) {
-    int serviceNumber = service;
+  // для каждого сервиса стартуем свой virtual thread из одного builder
+  List<Thread> threads = services.stream()
+          .map(service -> builder.start(() -> {
+            Thread current = Thread.currentThread();
+            System.out.println("поток " + current.getName() + " id=" + current.threadId() + " вызывает сервис " + service);
 
-    threads[service - 1] = builder.start(() -> {
-      Thread current = Thread.currentThread();
-      System.out.println("поток " + current.getName() + " id=" + current.threadId() + " вызывает сервис " + serviceNumber);
+            // имитация вызова внешнего сервиса
+            try {
+              Thread.sleep(3000);
+            } catch (InterruptedException e) {
+              System.out.println("поток " + current.getName() + " прерван");
+              return;
+            }
 
-      // имитация вызова внешнего сервиса
-      try {
-        Thread.sleep(3000 + serviceNumber * 100);
-      } catch (InterruptedException e) {
-        System.out.println(e.getCause().toString());
-      }
+            System.out.println("поток " + current.getName() + " id=" + current.threadId() + " получил ответ сервиса " + service);
+          }))
+          .toList();
 
-      System.out.println("поток " + current.getName() + " id=" + current.threadId() + " получил ответ сервиса " + serviceNumber);
-    });
-  }
-
-  // ждём все три потока
+  // ждём все потоки
   for (Thread thread : threads) {
     thread.join();
   }
@@ -191,12 +191,13 @@ public static void main(String[] args) throws InterruptedException {
 
 ```shell
 
-поток report-worker id=26 вызывает сервис 1
-поток report-worker id=29 вызывает сервис 3
-поток report-worker id=28 вызывает сервис 2
-поток report-worker id=26 получил ответ сервиса 1
-поток report-worker id=28 получил ответ сервиса 2
-поток report-worker id=29 получил ответ сервиса 3
+поток report-worker id=28 вызывает сервис orders
+поток report-worker id=29 вызывает сервис payments
+поток report-worker id=26 вызывает сервис users
+поток report-worker id=28 получил ответ сервиса orders
+поток report-worker id=26 получил ответ сервиса users
+поток report-worker id=29 получил ответ сервиса payments
+
 ```
 
 ```java
@@ -212,53 +213,59 @@ name(String prefix, long start)
 
 ```java
 
- public static void main(String[] args) throws InterruptedException {
-        // пример 1: нумерация через name(prefix, start)
-        Thread.Builder builder = Thread.ofVirtual().name("worker-", 0);
+public static void main(String[] args) throws InterruptedException {
+  // пример 1: нумерация через name(prefix, start)
+  Thread.Builder builder = Thread.ofVirtual().name("worker-", 0);
 
-        Thread[] threads = new Thread[3];
+  // внешние сервисы, с которых собираем данные
+  List<String> services = List.of("users", "orders", "payments");
 
-        // три virtual thread получают worker-0, worker-1, worker-2
-        for (int service = 1; service <= 3; service++) {
-            int serviceNumber = service;
+  // для каждого сервиса стартуем свой virtual thread: worker-0, worker-1, worker-2
+  List<Thread> threads = services.stream()
+          .map(service -> builder.start(() -> {
+            // имитация вызова внешнего сервиса
+            try {
+              Thread.sleep(100);
+            } catch (InterruptedException e) {
+              System.out.println(Thread.currentThread().getName() + " прерван");
+              return;
+            }
 
-            threads[service - 1] = builder.start(() -> {
-                try {
-                    Thread.sleep(serviceNumber * 100);
-                } catch (InterruptedException e) {
-                    System.out.println(e.getMessage());
-                }
+            System.out.println(Thread.currentThread().getName() + " вызвал сервис " + service);
+          }))
+          .toList();
 
-                System.out.println(Thread.currentThread().getName() + " вызвал сервис " + serviceNumber);
-            });
-        }
+  // ждём все потоки
+  for (Thread thread : threads) {
+    thread.join();
+  }
 
-        // ждём все три потока
-        for (Thread thread : threads) {
-            thread.join();
-        }
+  // пример 2: unstarted берёт заданное имя и передаёт его новому потоку
+  Thread reportThread = Thread.ofVirtual()
+          .name("report-worker")
+          .unstarted(() -> System.out.println("выполняется в " + Thread.currentThread().getName()));
 
-        // пример 2: unstarted берёт заданное имя и передаёт его новому потоку
-        Thread reportThread = Thread.ofVirtual().name("report-worker").unstarted(() -> System.out.println("выполняется в " + Thread.currentThread().getName()));
+  // поток создан, но ещё не запущен, имя у него уже есть
+  System.out.println("имя: " + reportThread.getName() + ", состояние: " + reportThread.getState());
 
-        // поток создан, но ещё не запущен, имя у него уже есть
-        System.out.println("имя: " + reportThread.getName() + ", состояние: " + reportThread.getState());
-
-        reportThread.start();
-        reportThread.join();
-    }
+  reportThread.start();
+  reportThread.join();
+}
 ```
 
 ```shell
 
-worker-0 вызвал сервис 1
-worker-1 вызвал сервис 2
-worker-2 вызвал сервис 3
+worker-2 вызвал сервис payments
+worker-0 вызвал сервис users
+worker-1 вызвал сервис orders
 имя: report-worker, состояние: NEW
 выполняется в report-worker
 ```
 
-Посмотреть объявление можно в IntelliJ IDEA. Поставь курсор на `name` в выражении `Thread.ofVirtual().name(...)` и нажми `Ctrl+B`. IDEA откроет интерфейс **Thread.Builder** в файле `Thread.java`. Чтобы открыть реализацию, нажми `Ctrl+Alt+B`.
+Посмотреть объявление можно в IntelliJ IDEA. 
+ - Поставь курсор на `name` в выражении `Thread.ofVirtual().name(...)` и нажми `Ctrl+B`. 
+ - IDEA откроет интерфейс **Thread.Builder** в файле `Thread.java`. 
+ - Чтобы открыть реализацию, нажми `Ctrl+Alt+B`.
 
 Пример создаёт **virtual thread** с именем `report-worker` и печатает это имя.
 
@@ -325,13 +332,20 @@ isVirtual(): true
 Итак, мы запустили **virtual thread** методом `Thread.startVirtualThread` из класса `java.lang.Thread`. Метод делает то же, что `Thread.ofVirtual().start(task)`, но не позволяет задать имя и другие настройки.
 
 <a id="lesson02-factory"></a>
-### **factory**
+### `factory` для нескольких виртуальных потоков
 
-Иногда нужно много потоков с одинаковыми настройками. Тогда настройки задают в **builder** один раз, а потоки создаёт **factory**.
+Иногда нужно много потоков с одинаковыми настройками. 
+- Тогда настройки задают в **builder** один раз, а потоки создаёт **factory**.
 
-**factory** это объект типа `java.util.concurrent.ThreadFactory`. Это интерфейс с одним методом `newThread(Runnable r)`. Javadoc описывает этот метод так: «Constructs a new unstarted Thread to run the given runnable». Значит, **factory** только создаёт поток и не запускает его.
+**factory** это объект типа `java.util.concurrent.ThreadFactory`. 
+  - Это интерфейс с одним методом `newThread(Runnable r)`. 
+  - Javadoc описывает этот метод так: «Constructs a new unstarted Thread to run the given runnable». 
+    - Каждый вызов `newThread` создаёт один новый поток и не запускает его.
+- То есть, **factory** только создаёт потоки, а запускать их нужно отдельно.
 
-Получить **factory** можно методом `factory()` интерфейса **Thread.Builder**. Javadoc описывает его так: «Returns a ThreadFactory to create threads from the current state of the builder. The returned thread factory is safe for use by multiple concurrent threads».
+Получить **factory** можно методом `factory()` интерфейса **Thread.Builder**. 
+ - Javadoc описывает его так: «Returns a ThreadFactory to create threads from the current state of the builder. The returned thread factory is safe for use by multiple concurrent threads».
+- (Возвращает `ThreadFactory` для создания потоков из текущего состояния `Thread.Builder`. Возвращенная `thread factory` безопасна для использования несколькими `одновременно работающими` потоками.)
 
 - Для **virtual threads** метод возвращает объект класса `ThreadBuilders.VirtualThreadFactory`.
 - Метод `newThread` этого класса вызывает `newVirtualThread(...)` и не вызывает `start()`.
@@ -367,6 +381,16 @@ public static void main(String[] args) {
 второй поток: worker-1, состояние NEW
 ```
 
+```textmate
+
+`join` здесь не нужен, потому что эти потоки вообще не запускались. 
+- `factory.newThread(...)` только создаёт объект `Thread` в состоянии `NEW`, а `start()` никто не вызывал. Значит, никакой код в этих потоках не выполняется, и ждать нечего.
+- Имя и состояние печатает сам **main thread**. Он просто читает поля созданных объектов `Thread`, а для этого потоку не нужно работать. 
+- Поэтому `main` спокойно доходит до конца и печатает `NEW`.
+```
+
+
+
 **factory** только создаёт потоки. Запускать их нужно самому, поэтому оба потока остались в состоянии **NEW**.
 
 Итак, мы получили **factory** методом `factory()` интерфейса **Thread.Builder**, а имена со счётчиком задали методом `name(String prefix, long start)`. Потоки создаёт метод `newThread` класса `ThreadBuilders.VirtualThreadFactory`, и он их не запускает.
@@ -376,69 +400,238 @@ public static void main(String[] args) {
 *Каждый вызов `newThread(task)` берёт следующий номер, поэтому **virtual threads** получают имена `worker-0`, `worker-1`, `worker-2`. **factory** создаёт потоки в состоянии `NEW` и не запускает их.*
 
 <a id="lesson02-odin-potok-na-zadachu-v-executor"></a>
-### Один поток на задачу в **executor**
+### Executor для группы задач на virtual threads
 
-Третий способ подходит для группы задач. Это **executor**, который запускает новый **virtual thread** на каждую задачу.
+Допустим, нужно собрать данные с нескольких внешних сервисов.
+- Сервис `users` отдаёт пользователей.
+- Сервис `orders` отдаёт заказы.
+- Сервис `payments` отдаёт платежи.
 
-**executor** создаёт статический метод `Executors.newVirtualThreadPerTaskExecutor()`. Метод объявлен в классе `java.util.concurrent.Executors` и появился в Java 21. Javadoc описывает его так: «Creates an Executor that starts a new virtual Thread for each task. The number of threads created by the Executor is unbounded».
+Это группа задач. Каждая задача обращается к одному сервису и возвращает результат. Задачи не зависят друг от друга, поэтому их выгодно выполнять одновременно.
 
-Реализация метода короткая:
+Можно создать для каждой задачи поток через **builder** или **factory**. Тогда запускать потоки, ждать их и собирать результаты придётся самому. 
+- Чтобы не делать это самому, в Java есть готовый объект. Он называется **executor**.
+
+### Что такое executor
+
+**executor** - это объект, который принимает задачи и сам решает, в каком потоке их выполнить.
+
+- Тип такого объекта описывает интерфейс `java.util.concurrent.Executor`. В нём один метод `execute(Runnable command)`.
+- Javadoc интерфейса `Executor` начинается так: «An object that executes submitted Runnable tasks. This interface provides a way of decoupling task submission from the mechanics of how each task will be run, including details of thread use, scheduling, etc.»
+  - **Перевод**: "`Executor` - это Объект, который выполняет переданные ему задачи **Runnable**. Этот интерфейс `отделяет передачу` задачи, от механики выполнения этой задачи, включая работу с потоками, планирование и так далее".
+
+Javadoc метода `execute(Runnable command)` добавляет: «The command may execute in a new thread, in a pooled thread, or in the calling thread, at the discretion of the Executor implementation».
+ - Перевод: " `execute(Runnable command)` - эта команда может выполниться в новом потоке, в потоке из пула или в вызывающем потоке, по усмотрению реализации Executor".
+
+Для реализации наших целей, нам нужен более богатый интерфейс `java.util.concurrent.ExecutorService`. Он расширяет `Executor` и добавляет два важных свойства:
+ - Метод `submit` возвращает объект `Future`. Через него можно дождаться результата задачи.
+ - Метод `close()` ждёт завершения всех задач. Он появился в Java 19.
+
+Javadoc метода `close()` в интерфейсе `ExecutorService` говорит: «This method waits until all tasks have completed execution and the executor has terminated».
+   - Перевод: "`close()` - Этот метод ждёт, пока все задачи завершат выполнение и `executor` остановится".
+- Интерфейс `ExecutorService` расширяет `AutoCloseable`. Поэтому его можно открыть в блоке `try-with-resources`.
+
+#### Чем `executor` отличается от `factory`
+
+В предыдущем разделе мы получили **factory** методом `Thread.Builder.factory()`. 
+
+Сравним её с **executor**:
+
+- **factory** только создаёт поток. Поток остаётся в состоянии `NEW`.
+  - Запустить поток через `start()` нужно самому.
+  - Дождаться потока через `join()` нужно самому.
+  - Собрать результат из потока нужно самому.
+- **executor** сам создаёт поток, и для этого внутри использует **factory**.
+  - **executor** сам запускает поток.
+  - **executor** отдаёт результат через `Future`.
+  - Метод `close()` у **executor** сам ждёт завершения задач.
+
+То есть **factory** отвечает за создание потока. **executor** отвечает за весь путь задачи, от создания потока до результата.
+
+![factory и executor](images/lesson02-factory-vs-executor.png)
+
+*Слева **factory** только создаёт **virtual threads**, а запускает их и ждёт **main thread**. Справа **executor** сам создаёт, запускает и ждёт **virtual threads** и отдаёт результаты через `Future`.*
+
+#### Что значит «один поток на задачу»
+
+Обычно **executor** это пул потоков. Например, `Executors.newFixedThreadPool(int nThreads)` создаёт ровно `nThreads` **platform threads**. Эти потоки по очереди выполняют все задачи.
+
+Если пул занят, новая задача ждёт. Javadoc метода `newFixedThreadPool(int nThreads)` говорит: «If additional tasks are submitted when all threads are active, they will wait in the queue until a thread is available».
+
+Перевод: «Если передать дополнительные задачи, когда все потоки заняты, они будут ждать в очереди, пока не освободится поток».
+
+Для **virtual threads** пул не нужен. Они дешёвые, поэтому на каждую задачу можно сразу создать новый **virtual thread**. Задача не ждёт в очереди. Именно это значит «один поток на задачу».
+
+Это правило не главное. Главная польза в другом. **executor** берёт на себя создание, запуск и ожидание потоков и отдаёт результаты через `Future`. Код, который уже написан на `ExecutorService`, переходит на **virtual threads** заменой одной строки.
 
 ```java
+// было: пул из трёх platform threads, лишние задачи ждут в очереди
+ExecutorService executor = Executors.newFixedThreadPool(3);
+
+// стало: каждая задача сразу получает свой новый virtual thread
+ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+```
+
+#### Метод newVirtualThreadPerTaskExecutor()
+
+Метод `newVirtualThreadPerTaskExecutor()` создаёт такой **executor**. Он объявлен в классе `java.util.concurrent.Executors` как публичный статический метод. Он появился в Java 21.
+
+Javadoc метода `newVirtualThreadPerTaskExecutor()` говорит: «Creates an Executor that starts a new virtual Thread for each task. The number of threads created by the Executor is unbounded».
+
+Перевод: «Создаёт Executor, который запускает новый virtual Thread для каждой задачи. Число потоков, которые создаёт Executor, не ограничено».
+
+Реализация метода `newVirtualThreadPerTaskExecutor()` в JDK 27 состоит из двух строк. Однострочные комментарии добавлены для урока.
+
+```java
+// публичный статический метод, возвращает ExecutorService
 public static ExecutorService newVirtualThreadPerTaskExecutor() {
+    // создаём factory, которая делает virtual threads
     ThreadFactory factory = Thread.ofVirtual().factory();
+    // передаём эту factory в другой метод того же класса Executors
     return newThreadPerTaskExecutor(factory);
 }
 ```
 
-- Метод создаёт **factory** для **virtual threads** через `Thread.ofVirtual().factory()`.
-- Затем он передаёт эту **factory** методу `newThreadPerTaskExecutor`.
-- Этот метод возвращает объект класса `ThreadPerTaskExecutor` из пакета `java.util.concurrent`.
+- Метод `Thread.ofVirtual().factory()` уже знаком из предыдущего раздела. Он возвращает **factory** для **virtual threads**.
+- Метод `newThreadPerTaskExecutor(ThreadFactory)` объявлен в том же классе `Executors`.
+- Возвращаемый тип `ExecutorService` описан выше. Это интерфейс с методами `submit` и `close()`.
 
-Задачу в **executor** передают методом `submit`. Класс `ThreadPerTaskExecutor` на каждый вызов `submit` создаёт новый поток через **factory** и запускает его. Поэтому каждая задача получает свой собственный поток.
+#### Метод newThreadPerTaskExecutor(ThreadFactory)
 
-Посмотреть реализацию можно в IntelliJ IDEA. Поставь курсор на `newVirtualThreadPerTaskExecutor` и нажми `Ctrl+B`. IDEA откроет класс `Executors` из исходников JDK.
+Метод `newThreadPerTaskExecutor(ThreadFactory)` тоже публичный и статический. Он появился в Java 21. Его можно вызвать самому с любой **factory**. Например, с **factory** из **builder** с именами потоков.
 
-Пример запускает пять задач. Каждая задача возвращает идентификатор своего потока.
+Javadoc метода `newThreadPerTaskExecutor(ThreadFactory)` говорит: «Creates an Executor that starts a new Thread for each task. The number of threads created by the Executor is unbounded».
+
+Перевод: «Создаёт Executor, который запускает новый Thread для каждой задачи. Число потоков, которые создаёт Executor, не ограничено».
+
+Реализация метода в JDK 27 тоже короткая.
 
 ```java
-public static void main(String[] args) throws Exception {
-    List<Future<Long>> futures = new ArrayList<>();
-    try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-        for (int index = 0; index < 5; index++) {
-            futures.add(executor.submit(() -> Thread.currentThread().threadId()));
-        }
-    }
-
-    List<Long> threadIds = new ArrayList<>();
-    for (Future<Long> future : futures) {
-        threadIds.add(future.get());
-    }
-    System.out.println("идентификаторы потоков: " + threadIds);
-    System.out.println("разных идентификаторов: " + new HashSet<>(threadIds).size());
+// публичный статический метод, принимает любую factory
+public static ExecutorService newThreadPerTaskExecutor(ThreadFactory threadFactory) {
+    // создаём объект класса ThreadPerTaskExecutor и возвращаем его как ExecutorService
+    return ThreadPerTaskExecutor.create(threadFactory);
 }
 ```
 
-Вывод:
+Класс `ThreadPerTaskExecutor` объявлен в пакете `java.util.concurrent`. Он package-private. Это значит, что из своего кода его не видно. С ним работают только через тип `ExecutorService`.
 
-```text
-идентификаторы потоков: [25, 27, 28, 29, 30]
-разных идентификаторов: 5
+Javadoc класса `ThreadPerTaskExecutor` говорит: «An ExecutorService that starts a new thread for each task. The number of threads is unbounded».
+
+Перевод: «ExecutorService, который запускает новый поток для каждой задачи. Число потоков не ограничено».
+
+#### Как submit запускает задачу
+
+Теперь посмотрим, что происходит при вызове `submit`. Метод `submit(Callable<T> task)` в классе `ThreadPerTaskExecutor` выглядит так. Комментарии добавлены для урока.
+
+```java
+@Override
+public <T> Future<T> submit(Callable<T> task) {
+    // задача не должна быть null
+    Objects.requireNonNull(task);
+    // после shutdown новые задачи не принимаются
+    ensureNotShutdown();
+    // создаём Future, а внутри него новый поток через factory, но не запускаем
+    var future = new ThreadBoundFuture<>(this, task);
+    // берём этот поток из Future
+    Thread thread = future.thread();
+    // запускаем поток
+    start(thread);
+    // сразу возвращаем Future, не дожидаясь результата
+    return future;
+}
 ```
 
-Номера идентификаторов потоков зависят от запуска.
+Поток создаётся в конструкторе `ThreadBoundFuture`.
 
-![Три способа создать virtual thread, все ведут к новому virtual thread](images/lesson02-three-ways.png)
+```java
+// создаём поток через factory и привязываем к нему задачу
+this.thread = executor.newThread(this);
+```
 
-*Все три способа создают новый **virtual thread**.*
+Метод `newThread(Runnable task)` обращается к **factory**.
 
-Идентификаторы потоков у разных задач разные. Значит, каждая задача выполнилась в своём потоке.
+```java
+// factory создаёт новый поток в состоянии NEW
+Thread thread = factory.newThread(task);
+```
 
-![Executor запускает новый virtual thread на каждую задачу, идентификаторы разные](images/lesson02-one-thread-per-task.png)
+Метод `start(Thread thread)` запускает поток.
 
-*Каждая задача получает свой собственный **virtual thread**.*
+```java
+// запускаем поток и привязываем его к executor
+JLA.start(thread, this);
+```
 
-Итак, мы запустили группу задач через `Executors.newVirtualThreadPerTaskExecutor()`. Метод лежит в классе `java.util.concurrent.Executors`. Внутри он берёт **factory** из `Thread.ofVirtual().factory()` и создаёт `ThreadPerTaskExecutor`.
+Итак, путь задачи такой.
+- `submit` создаёт `ThreadBoundFuture`.
+- `ThreadBoundFuture` получает новый поток через `factory.newThread`.
+- `submit` запускает этот поток методом `start`.
+
+Для **virtual threads** `factory.newThread` создаёт новый **virtual thread**. Значит, каждая задача получает свой **virtual thread**.
+
+Метод `close()` в `ThreadPerTaskExecutor` вызывает внутренний `awaitTermination()`. Он останавливает приём новых задач и ждёт, пока завершатся все запущенные потоки.
+
+#### Зачем это нужно
+
+- Не нужно вручную создавать потоки.
+- Не нужно вручную запускать потоки через `start()`.
+- Не нужно вручную ждать потоки через `join()`.
+- Результаты приходят через `Future`.
+- Пула нет, поэтому задачи не ждут в очереди.
+- Потоков столько, сколько задач. Это допустимо, потому что **virtual threads** дешёвые.
+- Старый код на `ExecutorService` переходит на **virtual threads** заменой одной строки.
+
+#### Где посмотреть реализацию в IntelliJ IDEA
+
+1. Поставь курсор на `newVirtualThreadPerTaskExecutor` и нажми `Ctrl+B`. IDEA откроет класс `Executors` из исходников JDK.
+2. Поставь курсор на `newThreadPerTaskExecutor` в теле метода и снова нажми `Ctrl+B`.
+3. Класс `ThreadPerTaskExecutor` откроется через `Ctrl+N`. Включи в окне поиска опцию поиска по классам вне проекта, потому что класс package-private.
+
+#### Пример
+
+Пример собирает данные с трёх сервисов `users`, `orders` и `payments`. Каждая задача ждёт полсекунды, как будто вызывает внешний сервис. Затем она возвращает строку с именем сервиса и данными потока. По `isVirtual` видно, что задача выполнялась в **virtual thread**. По `threadId` видно, что потоки разные. Результаты печатает **main thread**.
+
+```java
+public static void main(String[] args) throws Exception {
+    // три внешних сервиса, с которых собираем данные
+    List<String> services = List.of("users", "orders", "payments");
+
+    // executor создаёт отдельный virtual thread для каждой задачи, close() в конце блока ждёт все задачи
+    try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+
+        // submit запускает задачу в новом virtual thread и сразу возвращает Future с будущим результатом
+        List<Future<String>> futures = services.stream()
+                .map(service -> executor.submit(() -> {
+                    // имитация вызова внешнего сервиса
+                    Thread.sleep(500);
+
+                    Thread current = Thread.currentThread();
+                    return service + ": virtual=" + current.isVirtual() + ", threadId=" + current.threadId();
+                }))
+                .toList();
+
+        // get ждёт результат каждой задачи и выводит его
+        for (Future<String> future : futures) {
+            System.out.println(future.get());
+        }
+    }
+}
+```
+
+Вывод на JDK 27:
+
+```text
+users: virtual=true, threadId=34
+orders: virtual=true, threadId=36
+payments: virtual=true, threadId=37
+```
+
+Номера `threadId` зависят от запуска.
+
+#### Итог
+
+Итак, мы собрали данные с трёх сервисов, используя **executor**, который создаёт для каждой задачи отдельный **virtual thread**, сам запускает его, отдаёт результат через `Future` и в `close()` ждёт завершения задач.
 
 <a id="lesson02-close-zhdet-vse-zadachi"></a>
 ### `close` ждёт все задачи
