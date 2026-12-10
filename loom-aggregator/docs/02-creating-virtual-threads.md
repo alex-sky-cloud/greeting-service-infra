@@ -427,6 +427,52 @@ Javadoc метода `execute(Runnable command)` добавляет: «The comma
  - Метод `submit` возвращает объект `Future`. Через него можно дождаться результата задачи.
  - Метод `close()` ждёт завершения всех задач. Он появился в Java 19.
 
+---
+
+**ExecutorService** это не набор задач, а один объект, в который можно отдать много задач. 
+- Каждый вызов `submit` передаёт ему одну задачу, и для неё создаётся свой **virtual thread**. 
+- Слова «все задачи» означают все задачи, которые ты успел отдать этому **executor** через `submit`. 
+- Метод `close()` останавливает **main thread** и держит его, пока все эти задачи не закончатся
+
+```java
+
+public static void main(String[] args) {
+        // один executor, в который передаём три задачи
+        ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+        // каждая задача выполняется в своём virtual thread
+        for (String service : List.of("users", "orders", "payments")) {
+            executor.submit(() -> {
+                // имитация вызова внешнего сервиса
+                Thread.sleep(500);
+
+                System.out.println("задача " + service + " завершена");
+                return service;
+            });
+        }
+
+        System.out.println("main thread: задачи отданы, вызываю close()");
+
+        // main thread ждёт здесь, пока не завершатся все три задачи
+        executor.close();
+
+        System.out.println("main thread: close() вернул управление");
+    }
+```
+
+```shell
+
+main thread: задачи отданы, вызываю close()
+задача payments завершена
+задача orders завершена
+задача users завершена
+main thread: close() вернул управление
+```
+
+---
+
+
+
 Javadoc метода `close()` в интерфейсе `ExecutorService` говорит: «This method waits until all tasks have completed execution and the executor has terminated».
    - Перевод: "`close()` - Этот метод ждёт, пока все задачи завершат выполнение и `executor` остановится".
 - Интерфейс `ExecutorService` расширяет `AutoCloseable`. Поэтому его можно открыть в блоке `try-with-resources`.
@@ -437,16 +483,121 @@ Javadoc метода `close()` в интерфейсе `ExecutorService` гов�
 
 Сравним её с **executor**:
 
-- **factory** только создаёт поток. Поток остаётся в состоянии `NEW`.
+- **factory** только создаёт `виртуальный поток`. Поток остаётся в состоянии `NEW`.
   - Запустить поток через `start()` нужно самому.
   - Дождаться потока через `join()` нужно самому.
   - Собрать результат из потока нужно самому.
+  
 - **executor** сам создаёт поток, и для этого внутри использует **factory**.
-  - **executor** сам запускает поток.
+  - **executor** сам запускает `виртуальный поток`.
   - **executor** отдаёт результат через `Future`.
   - Метод `close()` у **executor** сам ждёт завершения задач.
 
-То есть **factory** отвечает за создание потока. **executor** отвечает за весь путь задачи, от создания потока до результата.
+---
+"**executor** сам запускает **virtual thread**" значит одно: 
+ - **executor** вызывает у потока `start()` вместо тебя. 
+ - Это тот же `start()`, который ты вызываешь вручную после **factory**. Монтированием **executor** не занимается.
+
+- Дальше всё идёт так же, как при ручном запуске. 
+  - `start()` передаёт **virtual thread** планировщику, то есть `ForkJoinPool`. 
+  - Планировщик монтирует его на свободный **carrier thread**. 
+  - **executor** не знает про **carrier threads** и не выбирает их. Его работа заканчивается на вызове `start()`, а потом он ждёт результат.
+
+---
+
+Таким образом:
+ - **factory** отвечает за создание потока. 
+ - **executor** отвечает за весь путь задачи, от создания `виртуальный потока` до результата.
+
+
+- Ниже пример, похожий на бизнес-код. 
+  - Он собирает отчёт о пользователе из трёх внешних сервисов: `users`, `orders` и `payments`. 
+  - Вызовы идут через обычный блокирующий `HttpClient` или `Webclient` из JDK, и каждый вызов работает в своём **virtual thread**.
+
+```java
+
+public static void main(String[] args) throws Exception {
+  // итоговый отчёт, в который агрегируем ответы трёх сервисов
+  record UserReport(String user, String orders, String payments) { }
+
+  // WebClient из spring-webflux, общий для всех вызовов
+  WebClient client = WebClient.create("http://localhost:8089");
+
+  // executor создаёт отдельный virtual thread для каждого вызова сервиса
+  try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+
+    // три запроса стартуют одновременно, каждый в своём virtual thread
+    Future<String> user = executor.submit(() -> client.get().uri("/users/42").retrieve().bodyToMono(String.class).block());
+    Future<String> orders = executor.submit(() -> client.get().uri("/orders?userId=42").retrieve().bodyToMono(String.class).block());
+    Future<String> payments = executor.submit(() -> client.get().uri("/payments?userId=42").retrieve().bodyToMono(String.class).block());
+
+    // get ждёт каждый ответ, и ответы собираются в один отчёт
+    UserReport report = new UserReport(user.get(), orders.get(), payments.get());
+
+    System.out.println(report);
+  }
+}
+```
+
+Обратите внимание на пример. 
+ - Здесь мы явно не вызываем метод `close()`, потому что используется **try-with-resources**.
+
+```java
+// executor объявлен как ресурс в скобках try
+try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+
+    // задачи отправляются в executor
+    Future<String> user = executor.submit(() -> client.get().uri("/users/42").retrieve().bodyToMono(String.class).block());
+
+    // ...
+}
+```
+
+- Строка `try (ExecutorService executor = ...)` автоматически вызовет метод `close()` в конце блока `try`.
+
+Почему так происходит:
+
+- **try-with-resources** работает с любым объектом, который реализует интерфейс **AutoCloseable**.
+- Объект, объявленный в скобках `try`, называется **resource**.
+- Когда блок `try` завершается, Java сама вызывает у **resource** метод `close()`. Это происходит и при обычном завершении блока, и при исключении.
+- Начиная с Java 19, **ExecutorService** расширяет **AutoCloseable**:
+
+```java
+public interface ExecutorService extends Executor, AutoCloseable
+```
+
+- Поэтому **ExecutorService** можно объявить в скобках `try`.
+- В конце блока Java вызывает `executor.close()`.
+- `close()` ждёт, пока завершатся все задачи, отправленные через `submit`, и только потом закрывает **executor**.
+
+Итак, мы не пишем `close()` вручную, используя **try-with-resources**. Java вызывает его сама, потому что **ExecutorService** реализует **AutoCloseable**.
+
+---
+
+Почему результат имеет тип `String`:
+
+- Тип результата задаёт метод `bodyToMono(...)`, а не `uri(...)`.
+- В примере вызван `bodyToMono(String.class)`.
+- Поэтому **WebClient** возвращает тело ответа как сырой JSON-текст.
+- Это сделано только для того, чтобы пример был короче.
+
+Чтобы работать с DTO, передайте в `bodyToMono` класс **DTO**. 
+ - Тогда тип `Future` тоже станет DTO:
+
+```java
+// ответ сервиса сразу превращается в объект UserDto
+Future<UserDto> user = executor.submit(() -> client.get().uri("/users/42").retrieve().bodyToMono(UserDto.class).block());
+```
+
+- JSON в объект `UserDto` превращает библиотека **Jackson**.
+- Поэтому **Jackson** должен быть в зависимостях проекта.
+- В Spring Boot он подключается автоматически.
+
+Итак, мы получаем DTO вместо строки, используя `bodyToMono(UserDto.class)`.
+
+---
+
+
 
 ![factory и executor](images/lesson02-factory-vs-executor.png)
 
