@@ -603,17 +603,44 @@ Future<UserDto> user = executor.submit(() -> client.get().uri("/users/42").retri
 
 *Слева **factory** только создаёт **virtual threads**, а запускает их и ждёт **main thread**. Справа **executor** сам создаёт, запускает и ждёт **virtual threads** и отдаёт результаты через `Future`.*
 
-#### Что значит «один поток на задачу»
+### Что значит «один поток на задачу»
 
-Обычно **executor** это пул потоков. Например, `Executors.newFixedThreadPool(int nThreads)` создаёт ровно `nThreads` **platform threads**. Эти потоки по очереди выполняют все задачи.
+До появления **virtual threads**,  **executor** (`ExecutorService`) обычно был **thread pool** из **platform threads**.
+- **Platform threads** дорогие, поэтому их создавали мало, и они по очереди выполняли все задачи.
 
-Если пул занят, новая задача ждёт. Javadoc метода `newFixedThreadPool(int nThreads)` говорит: «If additional tasks are submitted when all threads are active, they will wait in the queue until a thread is available».
+- Например, `Executors.newFixedThreadPool(int nThreads)` создаёт ровно `nThreads` **platform threads**.
+- Если все потоки заняты, новая задача ждёт в очереди. Javadoc говорит: «If additional tasks are submitted when all threads are active, they will wait in the queue until a thread is available».
+  - Перевод: «Если передать дополнительные задачи, когда все потоки заняты, они будут ждать в очереди, пока не освободится поток».
 
-Перевод: «Если передать дополнительные задачи, когда все потоки заняты, они будут ждать в очереди, пока не освободится поток».
+Когда **ExecutorService** работает с **virtual threads**, такой пул **platform threads** в **executor** `не нужен`. 
 
-Для **virtual threads** пул не нужен. Они дешёвые, поэтому на каждую задачу можно сразу создать новый **virtual thread**. Задача не ждёт в очереди. Именно это значит «один поток на задачу».
+ - Этот пул для `platform thread` существовал, чтобы экономить дорогие потоки. 
+   - **Virtual thread** дешёвый, поэтому его создают на каждую задачу и не переиспользуют. 
+   - Очереди задач на уровне **executor** нет. 
+ - Это и значит `один поток на задачу`.
 
-Это правило не главное. Главная польза в другом. **executor** берёт на себя создание, запуск и ожидание потоков и отдаёт результаты через `Future`. Код, который уже написан на `ExecutorService`, переходит на **virtual threads** заменой одной строки.
+У **virtual threads** есть свой `пул потоков`, который создаёт JVM. 
+- Это **scheduler** (`ForkJoinPool`) с набором **carrier threads**.
+- **Carrier threads** это **platform threads**, на которых выполняются **virtual threads**.
+
+
+Связь между **executor** и **scheduler** такая:
+
+1. Задачу передают в **executor** методом `submit`.
+2. **Executor** создаёт для неё новый **virtual thread** и запускает его методом `start`.
+3. Запущенный **virtual thread** попадает в очередь **scheduler** для `virtual threads`.
+4. **Scheduler** для `virtual threads`,  монтирует (**mount**) `virtual thread` на свободный **carrier thread**, и задача выполняется.
+5. Если **virtual thread** блокируется, **scheduler** размонтирует (**unmount**) его и отдаёт **carrier thread** другому **virtual thread**.
+
+**Executor** только создаёт и запускает **virtual threads**. 
+ - А `виртуальным потоком` управляет **scheduler** для `virtual threads`, поэтому пул **carrier threads** в **executor** настраивать не нужно.
+
+Правило «один поток на задачу» не главное.
+
+Главная польза в другом:
+
+- **executor** берёт на себя создание, запуск и ожидание потоков и отдаёт результаты через `Future`;
+  - код, который уже написан на **ExecutorService**, переходит на **virtual threads** через замену одной строки.
 
 ```java
 // было: пул из трёх platform threads, лишние задачи ждут в очереди
