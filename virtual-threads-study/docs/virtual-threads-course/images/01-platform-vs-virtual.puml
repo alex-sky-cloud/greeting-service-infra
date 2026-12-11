@@ -1,0 +1,41 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam ArrowColor #37474F
+skinparam packageStyle rectangle
+skinparam nodeBackgroundColor #ECEFF1/#B0BEC5
+skinparam nodeBorderColor #455A64
+skinparam rectangleBorderColor #1565C0
+skinparam databaseBackgroundColor #FFF8E1/#FFE082
+skinparam databaseBorderColor #B7791F
+skinparam queueBackgroundColor #F3E5F5/#CE93D8
+skinparam queueBorderColor #6A1B9A
+left to right direction
+
+package "Платформенные потоки: один к одному" as P #FAFAFA {
+  rectangle "Thread\nreport-1" as P1 #FFEBEE/EF9A9A
+  rectangle "Thread\nreport-2" as P2 #FFEBEE/EF9A9A
+  node "поток ОС 1\nстек ~1 МБ" as O1
+  node "поток ОС 2\nстек ~1 МБ" as O2
+  P1 --> O1
+  P2 --> O2
+}
+
+package "Виртуальные потоки: M к N" as V #FAFAFA {
+  rectangle "VirtualThread\norder-1" as V1 #E3F2FD/90CAF9
+  rectangle "VirtualThread\norder-2" as V2 #E3F2FD/90CAF9
+  rectangle "VirtualThread\norder-3\nждёт ответа" as V3 #E3F2FD/90CAF9
+  queue "очередь\nпланировщика\nForkJoinPool" as Q
+  node "носитель\nworker-1\nэто поток ОС" as C1
+  node "носитель\nworker-2\nэто поток ОС" as C2
+  database "куча\nстек order-3" as H
+  V1 --> Q
+  V2 --> Q
+  V3 ..> H : стек лежит\nв куче
+  Q --> C1 : mount
+  Q --> C2 : mount
+}
+@enduml

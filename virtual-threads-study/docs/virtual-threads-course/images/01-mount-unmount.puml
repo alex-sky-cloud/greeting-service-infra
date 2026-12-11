@@ -1,0 +1,28 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam sequenceParticipantBorderThickness 2
+skinparam sequenceLifeLineBorderColor #78909C
+skinparam noteBackgroundColor #FFF8E1/#FFE082
+skinparam noteBorderColor #B7791F
+
+participant "Виртуальный поток\norder-1" as A #E3F2FD/90CAF9
+participant "Носитель\nworker-1" as C #ECEFF1/B0BEC5
+participant "Виртуальный поток\norder-2" as B #E8F5E9/A5D6A7
+database "Куча" as H #FFF8E1/FFE082
+
+A -> C : mount: order-1 выполняется\nна носителе worker-1
+activate C #BBDEFB
+A -> A : вызывает socket.read(),\nданных ещё нет
+A -> H : unmount: кадры стека order-1\nостаются в куче
+deactivate C
+B -> C : mount
+activate C #C8E6C9
+note over C, B : worker-1 выполняет order-2
+deactivate C
+note over A, H : данные пришли: JDK ставит order-1\nв очередь планировщика
+H -> C : mount на любой свободный носитель:\norder-1 продолжает после read()
+@enduml

@@ -1,0 +1,21 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam ArrowColor #37474F
+skinparam rectangleBorderThickness 2
+
+rectangle "checkout(orderId)\nпоток-владелец" as OWNER #E3F2FD/90CAF9
+rectangle "StructuredTaskScope области checkout:\nclose() ждёт завершения всех подзадач" as SCOPE #E8F5E9/A5D6A7 {
+  rectangle "подзадача\nрезерв на складе" as STOCK #FFFFFF
+  rectangle "подзадача\nоплата" as PAY #FFFFFF
+  rectangle "вложенная область\nвнутри оплаты" as INNER #FFF8E1/FFE082 {
+    rectangle "проверка\nантифрода" as FRAUD #FFFFFF
+    rectangle "списание\nв банке" as BANK #FFFFFF
+  }
+}
+OWNER --> SCOPE : open(), fork()
+PAY --> INNER : open(), fork()
+@enduml

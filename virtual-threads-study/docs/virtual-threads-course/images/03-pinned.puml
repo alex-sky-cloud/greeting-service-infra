@@ -1,0 +1,24 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam sequenceParticipantBorderThickness 2
+skinparam noteBackgroundColor #FFEBEE/#EF9A9A
+skinparam noteBorderColor #C62828
+
+participant "Виртуальный поток\nA" as A #E3F2FD/90CAF9
+participant "Носитель\nworker-1" as C #ECEFF1/B0BEC5
+participant "Виртуальный поток\nB" as B #E8F5E9/A5D6A7
+
+A -> C : mount
+activate C #EF9A9A
+A -> A : первое обращение к классу Tariffs:\nJVM выполняет static { … }
+A -> A : внутри static-блока —\nблокирующее ожидание
+note over A, C : на стеке кадр JVM:\nA не может сойти с носителя.\nworker-1 простаивает вместе с A
+B -> B : готов работать,\nждёт свободный носитель
+A -> A : static-блок закончился
+deactivate C
+B -> C : mount только теперь
+@enduml

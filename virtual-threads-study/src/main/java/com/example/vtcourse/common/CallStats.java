@@ -14,8 +14,8 @@ public final class CallStats {
 
     private final AtomicInteger calls = new AtomicInteger();
     private final AtomicInteger inFlight = new AtomicInteger();
-    private final AtomicInteger maxInFlight = new AtomicInteger();
-    private final AtomicInteger interrupted = new AtomicInteger();
+    private final AtomicInteger maxInFlight = new AtomicInteger(); //
+    private final AtomicInteger interrupted = new AtomicInteger(); // количество прерванных вызовов
     private final ConcurrentLinkedQueue<Thread> threads = new ConcurrentLinkedQueue<>();
 
     /** Вызов начался на текущем потоке. */

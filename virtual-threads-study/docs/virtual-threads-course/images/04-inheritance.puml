@@ -1,0 +1,21 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam ArrowColor #37474F
+skinparam rectangleBorderThickness 2
+
+rectangle "Поток запроса\nTENANT = shop-42" as OWNER #E3F2FD/90CAF9
+rectangle "StructuredTaskScope" as SCOPE #E8F5E9/A5D6A7 {
+  rectangle "подзадача 1\nTENANT.get() = shop-42" as S1 #FFFFFF
+  rectangle "подзадача 2\nTENANT.get() = shop-42" as S2 #FFFFFF
+}
+rectangle "ExecutorService" as EXEC #FFEBEE/EF9A9A {
+  rectangle "задача\nTENANT.isBound() = false" as E1 #FFFFFF
+}
+
+OWNER --> SCOPE : fork():\nпривязки видны
+OWNER --> EXEC : submit():\nпривязки не передаются
+@enduml

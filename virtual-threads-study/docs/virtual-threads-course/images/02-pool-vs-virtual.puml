@@ -1,0 +1,25 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam ArrowColor #37474F
+skinparam packageStyle rectangle
+skinparam nodeBorderColor #455A64
+skinparam queueBorderColor #6A1B9A
+skinparam databaseBorderColor #B7791F
+left to right direction
+
+package "Пул из 200 платформенных потоков: 10 волн по 100 мс, итого 1026 мс" as P #FAFAFA {
+  queue "очередь пула:\n1800 задач ждут" as PQ #F3E5F5/CE93D8
+  node "200 потоков ОС:\nвсе спят в sleep(100)\nи ничего не считают" as PT #FFEBEE/EF9A9A
+  PQ --> PT : задача берётся,\nкогда поток освободится
+}
+
+package "Виртуальный поток на задачу: одна волна, итого 131 мс" as V #FAFAFA {
+  database "куча:\n2000 виртуальных потоков\nждут одновременно" as VH #FFF8E1/FFE082
+  node "8 носителей:\nсвободны, пока\nпотоки ждут" as VC #E8F5E9/A5D6A7
+  VH --> VC : mount только\nдля работы
+}
+@enduml

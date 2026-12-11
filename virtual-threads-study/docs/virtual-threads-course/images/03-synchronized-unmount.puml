@@ -1,0 +1,23 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam sequenceParticipantBorderThickness 2
+skinparam noteBackgroundColor #FFF8E1/#FFE082
+skinparam noteBorderColor #B7791F
+
+participant "Виртуальный поток\nA" as A #E3F2FD/90CAF9
+participant "Монитор\nобъекта cell" as M #FFF8E1/FFE082
+participant "Носитель\nworker-1" as C #ECEFF1/B0BEC5
+participant "Виртуальный поток\nB" as B #E8F5E9/A5D6A7
+
+A -> M : входит в synchronized (cell):\nвладелец монитора — A
+A -> A : Thread.sleep(100)\nвнутри блока
+A -> C : unmount: носитель свободен,\nмонитор остаётся у A
+B -> C : mount
+note over C, B : worker-1 выполняет B
+A -> C : sleep закончился:\nmount на свободный носитель
+A -> M : выходит из блока,\nмонитор свободен
+@enduml

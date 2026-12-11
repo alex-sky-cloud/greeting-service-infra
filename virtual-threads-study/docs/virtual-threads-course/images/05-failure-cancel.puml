@@ -1,0 +1,21 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam sequenceParticipantBorderThickness 2
+
+participant "Поток-владелец\ncheckout" as O #E3F2FD/90CAF9
+participant "Подзадача\nрезерв, 400 мс" as S #E8F5E9/A5D6A7
+participant "Подзадача\nоплата" as P #FFF8E1/FFE082
+
+O -> S : fork()
+O -> P : fork()
+O -> O : join() ждёт
+P -> O : через 100 мс — PaymentDeclinedException
+O -> S : область отменена: interrupt()
+S -> O : InterruptedException,\nподзадача завершилась
+O -> O : join() бросает ExecutionException,\ngetCause() — PaymentDeclinedException
+O -> O : close(): все подзадачи завершены
+@enduml

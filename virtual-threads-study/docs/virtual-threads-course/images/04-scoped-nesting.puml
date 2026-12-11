@@ -1,0 +1,19 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam rectangleBorderThickness 2
+
+rectangle "вне привязки: TENANT не привязан, TENANT.orElse(&#34;—&#34;) возвращает «—»" as OUT #ECEFF1/CFD8DC {
+  rectangle "ScopedValue.where(TENANT, &#34;shop-42&#34;).run(…)" as SHOP #E3F2FD/90CAF9 {
+    rectangle "log(&#34;заказ принят&#34;) → shop-42" as L1 #FFFFFF
+    rectangle "ScopedValue.where(TENANT, &#34;billing&#34;).run(…)" as BILL #FFF8E1/FFE082 {
+      rectangle "log(&#34;счёт выставлен&#34;) → billing" as L2 #FFFFFF
+    }
+    rectangle "log(&#34;ответ отправлен&#34;) → снова shop-42" as L3 #FFFFFF
+  }
+}
+L1 -[hidden]down-> BILL
+BILL -[hidden]down-> L3
+@enduml

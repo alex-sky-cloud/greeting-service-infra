@@ -1,0 +1,31 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam ArrowColor #37474F
+skinparam packageStyle rectangle
+skinparam rectangleBorderThickness 2
+left to right direction
+
+package "ExecutorService: ответ через 412 мс" as E #FAFAFA {
+  rectangle "0 мс\nрезерв и оплата\nзапущены" as E1 #E3F2FD/90CAF9
+  rectangle "100 мс\nоплата упала" as E2 #FFEBEE/EF9A9A
+  rectangle "резерв работает\nдальше: его\nникто не отменил" as E3 #FFF8E1/FFE082
+  rectangle "412 мс\nget() бросает\nExecutionException" as E4 #ECEFF1/B0BEC5
+  E1 --> E2
+  E2 --> E3
+  E3 --> E4
+}
+
+package "StructuredTaskScope: ответ через 106 мс" as S #FAFAFA {
+  rectangle "0 мс\nрезерв и оплата\nзапущены" as S1 #E3F2FD/90CAF9
+  rectangle "100 мс\nоплата упала" as S2 #FFEBEE/EF9A9A
+  rectangle "область отменена:\nрезерв получил\ninterrupt()" as S3 #E8F5E9/A5D6A7
+  rectangle "106 мс\njoin() бросает\nExecutionException" as S4 #ECEFF1/B0BEC5
+  S1 --> S2
+  S2 --> S3
+  S3 --> S4
+}
+@enduml

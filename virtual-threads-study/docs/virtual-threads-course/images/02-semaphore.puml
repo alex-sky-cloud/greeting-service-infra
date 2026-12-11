@@ -1,0 +1,21 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam ArrowColor #37474F
+skinparam nodeBackgroundColor #ECEFF1/#B0BEC5
+skinparam nodeBorderColor #455A64
+left to right direction
+
+rectangle "100 виртуальных потоков\nпо одному на платёж" as T #E3F2FD/90CAF9
+rectangle "Semaphore bank\n10 разрешений" as S #FFF8E1/FFE082
+node "Банк\nвыдерживает 10 запросов" as B
+rectangle "90 потоков ждут в acquire()\nи не занимают носители" as W #F3E5F5/CE93D8
+
+T --> S : acquire()
+S --> B : 10 одновременно
+S ..> W : остальные
+B --> S : release() в finally
+@enduml

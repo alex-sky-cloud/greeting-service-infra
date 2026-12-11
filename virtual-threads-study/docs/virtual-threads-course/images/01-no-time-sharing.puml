@@ -1,0 +1,23 @@
+@startuml
+skinparam dpi 140
+skinparam defaultFontSize 18
+skinparam shadowing true
+skinparam roundCorner 18
+skinparam ArrowThickness 2
+skinparam sequenceParticipantBorderThickness 2
+skinparam noteBackgroundColor #FFEBEE/#EF9A9A
+skinparam noteBorderColor #C62828
+
+participant "Виртуальный поток\nbusy" as B #FFEBEE/EF9A9A
+participant "Единственный носитель\nworker-1" as C #ECEFF1/B0BEC5
+participant "Виртуальный поток\nquick" as Q #E8F5E9/A5D6A7
+
+B -> C : 0 мс: mount
+activate C #EF9A9A
+B -> B : цикл без блокировок\nи без sleep
+Q -> Q : 50 мс: готов,\nждёт в очереди планировщика
+note over C, Q : планировщик не отбирает носитель\nу busy по таймеру
+B -> C : 1006 мс: busy закончил
+deactivate C
+Q -> C : 1007 мс: mount только теперь
+@enduml
