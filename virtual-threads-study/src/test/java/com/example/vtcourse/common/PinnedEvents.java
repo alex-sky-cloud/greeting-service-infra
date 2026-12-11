@@ -10,23 +10,22 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * Записывает JFR-события {@code jdk.VirtualThreadPinned}, пока выполняется действие:
- * каждое — случай, когда виртуальный поток заблокировался, не освободив поток-носитель.
+ * Записывает JFR-события {@code jdk.VirtualThreadPinned}, пока выполняется действие.
+ * Каждое событие — случай, когда виртуальный поток заблокировался, не освободив поток-носитель.
  */
 public final class PinnedEvents {
 
-    public interface Action {
-        void run() throws Exception;
-    }
+    private static final String PINNED_EVENT = "jdk.VirtualThreadPinned";
 
     private PinnedEvents() {
     }
 
-    public static List<RecordedEvent> during(Action action) throws Exception {
+    /** Выполняет действие и возвращает все события закрепления, записанные за это время. */
+    public static List<RecordedEvent> during(ThrowingAction action) throws Exception {
         Path file = Files.createTempFile("pinned", ".jfr");
         try {
             try (Recording recording = new Recording()) {
-                recording.enable("jdk.VirtualThreadPinned").withThreshold(Duration.ZERO).withStackTrace();
+                recording.enable(PINNED_EVENT).withThreshold(Duration.ZERO).withStackTrace();
                 recording.start();
                 action.run();
                 recording.stop();

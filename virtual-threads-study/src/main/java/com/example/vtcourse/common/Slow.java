@@ -15,9 +15,9 @@ public final class Slow {
         stats.enter();
         try {
             Thread.sleep(millis);
-        } catch (InterruptedException e) {
+        } catch (InterruptedException interruption) {
             stats.interrupted();
-            throw e;
+            throw interruption;
         } finally {
             stats.exit();
         }

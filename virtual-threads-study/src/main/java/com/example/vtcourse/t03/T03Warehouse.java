@@ -9,6 +9,7 @@ import com.example.vtcourse.common.Todo;
 public class T03Warehouse {
 
     private final ReservationLog log;
+
     private int stock;
 
     public T03Warehouse(int stock, ReservationLog log) {
@@ -21,8 +22,11 @@ public class T03Warehouse {
         throw Todo.task("03.1");
     }
 
-    /** Остаток; тест вызывает его после того, как все резервы завершились. */
-    public synchronized int remaining() {
+    /**
+     * Остаток товара. Тест вызывает метод только после того, как дождался всех резервов
+     * через {@code Future.get()}, поэтому видит последнее значение поля.
+     */
+    public int remaining() {
         return stock;
     }
 }

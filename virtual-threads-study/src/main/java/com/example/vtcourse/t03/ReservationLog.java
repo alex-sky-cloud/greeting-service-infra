@@ -14,14 +14,18 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public class ReservationLog {
 
+    private static final long WRITE_MILLIS = 20;
+
     private final CallStats stats = new CallStats();
+
     private final List<String> lines = new CopyOnWriteArrayList<>();
 
     public void write(String line) throws InterruptedException {
-        Slow.call(stats, 20);
+        Slow.call(stats, WRITE_MILLIS);
         lines.add(line);
     }
 
+    /** Строки журнала в порядке записи. */
     public List<String> lines() {
         return List.copyOf(lines);
     }

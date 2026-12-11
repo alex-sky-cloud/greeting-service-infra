@@ -8,14 +8,17 @@ package com.example.vtcourse.t04;
  */
 public class OrderService {
 
+    private static final long ACTION_MILLIS = 10;
+
     private final AuditLog audit;
 
     public OrderService(AuditLog audit) {
         this.audit = audit;
     }
 
+    /** Выполняет действие и пишет его в аудит. */
     public void perform(String action) throws InterruptedException {
-        Thread.sleep(10);
+        Thread.sleep(ACTION_MILLIS);
         audit.record(action);
     }
 }

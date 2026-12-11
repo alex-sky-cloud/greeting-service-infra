@@ -11,7 +11,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * Готовый класс, менять не нужно.
  * <p>
- * Два клиента внешних систем. Каждый вызов запоминает пользователя текущего запроса.
+ * Клиенты двух внешних систем. Каждый вызов запоминает пользователя текущего запроса.
  *
  * <table>
  *   <tr><th>Метод</th><th>Задержка</th><th>Особенность</th></tr>
@@ -21,27 +21,42 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public class CustomerClients {
 
+    /** Клиент, для которого система заказов всегда падает. */
     public static final int BROKEN_CUSTOMER = 13;
 
-    private static final Map<Integer, String> NAMES = Map.of(1, "Анна Смирнова", 2, "Борис Котов", 13, "Нина Осипова");
-    private static final Map<Integer, Integer> ORDERS = Map.of(1, 4, 2, 3);
+    private static final long PROFILE_MILLIS = 300;
+
+    private static final long ORDERS_MILLIS = 200;
+
+    private static final long ORDERS_FAILURE_MILLIS = 50;
+
+    private static final Map<Integer, String> NAMES = Map.of(
+            1, "Анна Смирнова",
+            2, "Борис Котов",
+            BROKEN_CUSTOMER, "Нина Осипова");
+
+    private static final Map<Integer, Integer> ORDERS = Map.of(
+            1, 4,
+            2, 3);
 
     private final CallStats stats = new CallStats();
+
     private final List<String> seenUsers = new CopyOnWriteArrayList<>();
 
     public String profileName(int customerId) throws InterruptedException {
         seenUsers.add(RequestContext.currentUser());
-        Slow.call(stats, 300);
+        Slow.call(stats, PROFILE_MILLIS);
         return NAMES.get(customerId);
     }
 
     public int orderCount(int customerId) throws InterruptedException {
         seenUsers.add(RequestContext.currentUser());
         if (customerId == BROKEN_CUSTOMER) {
-            Slow.call(stats, 50);
+            Slow.call(stats, ORDERS_FAILURE_MILLIS);
             throw new OrdersUnavailableException(customerId);
         }
-        Slow.call(stats, 200);
+
+        Slow.call(stats, ORDERS_MILLIS);
         return ORDERS.get(customerId);
     }
 

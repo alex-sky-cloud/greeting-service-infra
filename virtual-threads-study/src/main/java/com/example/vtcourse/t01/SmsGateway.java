@@ -11,25 +11,19 @@ import com.example.vtcourse.common.Slow;
  */
 public class SmsGateway {
 
+    private static final long SEND_MILLIS = 200;
+
+    private static final String ACCEPTED_PREFIX = "+7";
+
     private final CallStats stats = new CallStats();
 
     /** @return {@code true}, если сообщение принято. */
     public boolean send(String phone) throws InterruptedException {
-        Slow.call(stats, 200);
-        return phone.startsWith("+7");
+        Slow.call(stats, SEND_MILLIS);
+        return phone.startsWith(ACCEPTED_PREFIX);
     }
 
     public CallStats stats() {
         return stats;
-    }
-
-}
-
-@Component
-public class OrderMailListener {
-
-    @TransactionalEventListener
-    public void onOrderCreated(OrderCreatedEvent event) {
-        mailSender.send(event.email(), "Заказ создан");
     }
 }
