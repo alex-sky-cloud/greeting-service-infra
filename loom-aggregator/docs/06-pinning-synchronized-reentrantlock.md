@@ -1,4 +1,4 @@
-# Урок 5. **pinning**, `synchronized` и `ReentrantLock`
+# Урок 6. **pinning**, `synchronized` и `ReentrantLock`
 
 После урока вы сможете объяснить, что такое **pinning** у **virtual thread**. Вы также сможете сказать, когда `synchronized` ещё вредит **virtual threads**, а когда уже безопасен.
 
@@ -378,7 +378,7 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson05.examples.Lesson05Ex
 <a id="lesson05-zadanie-situatsiya"></a>
 ### Ситуация
 
-Урок 5 показал две вещи.
+Урок 6 показал две вещи.
 
 - До Java 24 `synchronized` вызывает **pinning**, а `ReentrantLock` не вызывает.
 - У `ReentrantLock` есть гибкость, которой нет у `synchronized`. Например, **lock** можно ждать ограниченное время.

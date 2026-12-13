@@ -1,4 +1,4 @@
-# Урок 6. `ThreadLocal` и `ScopedValue`
+# Урок 7. `ThreadLocal` и `ScopedValue`
 
 После урока вы сможете передавать данные запроса через цепочку вызовов без параметров. Вы также сможете объяснить, почему для **virtual threads** `ScopedValue` подходит лучше, чем `ThreadLocal`.
 
@@ -327,7 +327,7 @@ private static final ScopedValue<String> USER = ScopedValue.newInstance();
 
 *Обычный дочерний **virtual thread** **binding** у `ScopedValue` не видит.*
 
-**subtasks** в `StructuredTaskScope` ведут себя иначе. Они наследуют **bindings** владельца **scope**. Это покажет урок 8.
+**subtasks** в `StructuredTaskScope` ведут себя иначе. Они наследуют **bindings** владельца **scope**. Это покажет урок 9.
 
 Итак, мы проверили методом `isBound()` класса `ScopedValue`, что дочерний поток из `Thread.ofVirtual().start(...)` **binding** не видит.
 
@@ -393,7 +393,7 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson06.examples.Lesson06Ex
 <a id="lesson06-zadanie-situatsiya"></a>
 ### Ситуация
 
-Урок 6 показал, как передавать данные запроса без `ThreadLocal`. Для этого используют `ScopedValue`.
+Урок 7 показал, как передавать данные запроса без `ThreadLocal`. Для этого используют `ScopedValue`.
 
 - Значение получает **binding** на время вызова.
 - Внутри вызова значение видно.

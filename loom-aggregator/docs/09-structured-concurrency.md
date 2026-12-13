@@ -1,4 +1,4 @@
-# Урок 8. **structured concurrency**
+# Урок 9. **structured concurrency**
 
 После урока вы сможете объяснить, что делает `StructuredTaskScope`. Вы также напишете вручную то, что `StructuredTaskScope` делает сам. Урок опирается на класс `StructuredReportService` из проекта loom-aggregator.
 
@@ -29,7 +29,7 @@
 <a id="lesson08-zachem-structured-concurrency"></a>
 ### Зачем **structured concurrency**
 
-В уроке 7 мы собирали результаты через `Future`. Там каждая задача живёт сама по себе.
+В уроке 8 мы собирали результаты через `Future`. Там каждая задача живёт сама по себе.
 
 - Когда одна задача падает, остальные задачи продолжают работать.
 - Сделать им **interrupt** приходится вручную.
@@ -325,7 +325,7 @@ join() бросил: ExecutionException
 <a id="lesson08-nasledovanie-scopedvalue"></a>
 ### Наследование `ScopedValue`
 
-В уроке 6 обычный дочерний поток не увидел **binding** у `ScopedValue`. **subtasks** внутри **scope** этот **binding** наследуют.
+В уроке 7 обычный дочерний поток не увидел **binding** у `ScopedValue`. **subtasks** внутри **scope** этот **binding** наследуют.
 
 Javadoc метода `open()` объясняет механизм так: «Construction captures the current thread's scoped value bindings for inheritance by threads forked in the scope».
 
@@ -365,7 +365,7 @@ subtask увидела REQUEST_ID: req-42
 
 Итак, **subtask**, запущенная методом `fork`, увидела **binding** из `ScopedValue.where`. Эти **bindings** запомнил метод `StructuredTaskScope.open()` при создании **scope**.
 
-Теперь сравните это с уроком 7. Там для **timeout** и отмены нужен был ручной учёт остатка времени и вызов `shutdownNow()`. Здесь это одна строка настроек и блок `try`.
+Теперь сравните это с уроком 8. Там для **timeout** и отмены нужен был ручной учёт остатка времени и вызов `shutdownNow()`. Здесь это одна строка настроек и блок `try`.
 
 В проекте loom-aggregator так устроен класс `StructuredReportService`.
 
@@ -420,7 +420,7 @@ gradlew.bat test --tests "ru.interview.loom.lessons.lesson08.examples.Lesson08Ex
 <a id="lesson08-zadanie-situatsiya"></a>
 ### Ситуация
 
-Урок 8 показал, что `StructuredTaskScope` сам останавливает остальные **subtasks**, когда одна из них упала. Без `StructuredTaskScope` это приходится делать вручную. В уроке 7 вы делали такую работу с `Future`.
+Урок 9 показал, что `StructuredTaskScope` сам останавливает остальные **subtasks**, когда одна из них упала. Без `StructuredTaskScope` это приходится делать вручную. В уроке 8 вы делали такую работу с `Future`.
 
 В задании вы пишете эту ручную версию в классе `FailFastAggregator`. `StructuredTaskScope` в задании использовать не нужно. Цель задания в том, чтобы увидеть, сколько кода стоит то, что `StructuredTaskScope` делает сам.
 
