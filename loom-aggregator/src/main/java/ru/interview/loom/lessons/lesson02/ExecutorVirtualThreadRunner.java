@@ -1,7 +1,8 @@
 package ru.interview.loom.lessons.lesson02;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.*;
 
 /**
  * Задание урока 2. Запуск задач в {@code Executors.newVirtualThreadPerTaskExecutor()}.
@@ -21,6 +22,22 @@ public class ExecutorVirtualThreadRunner {
      * @throws ExecutionException   если задача завершилась ошибкой
      */
     public List<Boolean> runInExecutor(int taskCount) throws InterruptedException, ExecutionException {
-        throw new UnsupportedOperationException("TODO");
+
+        CopyOnWriteArrayList<Boolean> result = new CopyOnWriteArrayList<>();
+
+
+        ThreadFactory executorVirtualThread = Thread.ofVirtual().name("executor virtual thread", 1).factory();
+
+        try(ExecutorService executor = Executors.newThreadPerTaskExecutor(executorVirtualThread)) {
+            for (int i = 0; i < taskCount; i++) {
+                executor.submit(() -> {
+                    result.add(Thread.currentThread().isVirtual());
+                    System.out.println(Thread.currentThread().toString());
+                });
+            }
+
+        }
+
+        return result;
     }
 }

@@ -17,6 +17,7 @@ public class VirtualThreadFactories {
      * @return фабрика, потоки которой не запущены
      */
     public ThreadFactory numberedFactory(String prefix) {
-        throw new UnsupportedOperationException("TODO");
+
+        return Thread.ofVirtual().name(prefix, 0).factory();
     }
 }

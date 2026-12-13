@@ -18,6 +18,9 @@ public class VirtualThreadCreation {
      * @return запущенный поток
      */
     public Thread startNamed(String name, Runnable task) {
-        throw new UnsupportedOperationException("TODO");
+
+        return Thread.ofVirtual()
+                .name(name)
+                .start(task);
     }
 }

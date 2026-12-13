@@ -14,6 +14,6 @@ public class ShortcutVirtualThreadStarter {
      * @return запущенный поток
      */
     public Thread startWithShortcut(Runnable task) {
-        throw new UnsupportedOperationException("TODO");
+       return Thread.startVirtualThread(task);
     }
 }
