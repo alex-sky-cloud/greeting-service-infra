@@ -6,14 +6,14 @@
 ## Оглавление
 
 - [Теория](#lesson02-teoriya)
-  - [Thread.Builder и метод start](#lesson02-builder-i-metod-start)
-  - [Метод unstarted](#lesson02-metod-unstarted)
+  - [**Thread.Builder** и метод `start`](#lesson02-builder-i-metod-start)
+  - [Метод `unstarted`](#lesson02-metod-unstarted)
   - [Имя потока](#lesson02-imya-potoka)
   - [Короткий способ](#lesson02-korotkiy-sposob)
-  - [factory](#lesson02-factory)
-  - [Executor для группы задач на virtual threads](#lesson02-odin-potok-na-zadachu-v-executor)
-  - [close ждёт все задачи](#lesson02-close-zhdet-vse-zadachi)
-  - [Имена в executor](#lesson02-imena-v-executor)
+  - [`factory` для нескольких виртуальных потоков](#lesson02-factory)
+  - [ExecutorService для группы задач на virtual threads](#lesson02-odin-potok-na-zadachu-v-executorservice)
+  - [`close` ждёт все задачи](#lesson02-close-zhdet-vse-zadachi)
+  - [Как назначить имена `виртуальным потокам` при использовании `ExecutorService`](#lesson02-imena-v-executor)
 - [Выводы](#lesson02-vyvody)
 - [Ссылки](#lesson02-ssylki)
 - [Пример в тестах](#lesson02-primer-v-testakh)
@@ -399,7 +399,7 @@ public static void main(String[] args) {
 
 *Каждый вызов `newThread(task)` берёт следующий номер, поэтому **virtual threads** получают имена `worker-0`, `worker-1`, `worker-2`. **factory** создаёт потоки в состоянии `NEW` и не запускает их.*
 
-<a id="lesson02-odin-potok-na-zadachu-v-ExecutorService"></a>
+<a id="lesson02-odin-potok-na-zadachu-v-executorservice"></a>
 ### ExecutorService для группы задач на virtual threads
 
 Допустим, нужно собрать данные с нескольких внешних сервисов.

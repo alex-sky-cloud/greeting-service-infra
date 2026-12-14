@@ -25,17 +25,20 @@ public class ExecutorVirtualThreadRunner {
 
         CopyOnWriteArrayList<Boolean> result = new CopyOnWriteArrayList<>();
 
+        List<Future<Boolean>> futures = new ArrayList<>();
 
         ThreadFactory executorVirtualThread = Thread.ofVirtual().name("executor virtual thread", 1).factory();
 
         try(ExecutorService executor = Executors.newThreadPerTaskExecutor(executorVirtualThread)) {
             for (int i = 0; i < taskCount; i++) {
-                executor.submit(() -> {
-                    result.add(Thread.currentThread().isVirtual());
-                    System.out.println(Thread.currentThread().toString());
-                });
+                Future<Boolean> future = executor.submit(() -> Thread.currentThread().isVirtual());
+                futures.add(future);
             }
 
+        }
+
+        for (Future<Boolean> future : futures) {
+            result.add(future.get());
         }
 
         return result;
