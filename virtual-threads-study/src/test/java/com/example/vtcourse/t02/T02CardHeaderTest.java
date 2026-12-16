@@ -6,6 +6,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,3 +43,4 @@ class T02CardHeaderTest {
         assertThat(header).isEqualTo("Борис Котов: заказов 3, бонусов 0");
     }
 }
+

@@ -1,6 +1,9 @@
 package com.example.vtcourse.t02;
 
-import com.example.vtcourse.common.Todo;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
 
 /**
  * Тема 02. Практика: задача 2.
@@ -16,6 +19,33 @@ public class T02CardTasks {
 
     /** Задача 2. Шапка карточки клиента из трёх систем. */
     public String cardHeader(int customerId) throws Exception {
-        throw Todo.task("02.2");
+
+       StringBuilder result = new StringBuilder();
+
+        ThreadFactory factory = Thread.ofVirtual().name("worker-", 1).factory();
+
+        try(ExecutorService executor = Executors.newThreadPerTaskExecutor(factory)){
+            Future<String> headerName = executor.submit(() ->
+                systems.name(customerId)
+            );
+
+            Future<Integer> headerCount = executor.submit(
+                    () -> systems.orderCount(customerId)
+            );
+
+            Future<Integer> headerBonus = executor.submit(() -> systems.bonusBalance(customerId));
+
+           return result.append(headerName.get())
+                    .append(":")
+                    .append(" ")
+                    .append("заказов")
+                    .append(" ")
+                    .append(headerCount.get())
+                    .append(",")
+                    .append(" ")
+                    .append("бонусов")
+                    .append(" ")
+                    .append(headerBonus.get()).toString();
+        }
     }
 }

@@ -11,15 +11,15 @@ skinparam queueBorderColor #6A1B9A
 skinparam databaseBorderColor #B7791F
 left to right direction
 
-package "Пул из 200 платформенных потоков: 10 волн по 100 мс, итого 1026 мс" as P #FAFAFA {
-  queue "очередь пула:\n1800 задач ждут" as PQ #F3E5F5/CE93D8
-  node "200 потоков ОС:\nвсе спят в sleep(100)\nи ничего не считают" as PT #FFEBEE/EF9A9A
-  PQ --> PT : задача берётся,\nкогда поток освободится
+package "Замер 2. С виртуальными потоками: 2000 виртуальных потоков, замер 131 мс" as V #FAFAFA {
+  database "2000 виртуальных потоков:\nвсе ждут в sleep(100)\nодновременно, очереди нет" as VH #FFF8E1/FFE082
+  node "8 carrier:\nсвободны, пока\nвиртуальные потоки спят" as VC #E8F5E9/A5D6A7
+  VH --> VC : mount только\nдо и после sleep
 }
 
-package "Виртуальный поток на задачу: одна волна, итого 131 мс" as V #FAFAFA {
-  database "куча:\n2000 виртуальных потоков\nждут одновременно" as VH #FFF8E1/FFE082
-  node "8 носителей:\nсвободны, пока\nпотоки ждут" as VC #E8F5E9/A5D6A7
-  VH --> VC : mount только\nдля работы
+package "Замер 1. Без виртуальных потоков: newFixedThreadPool(200), 10 порций × 100 мс, замер 1026 мс" as P #FAFAFA {
+  queue "очередь thread pool:\n1800 задач ждут\nсвободный поток" as PQ #F3E5F5/CE93D8
+  node "200 платформенных потоков:\nвсе спят в sleep(100)\nи ничего не считают" as PT #FFEBEE/EF9A9A
+  PQ --> PT : задачу берёт поток,\nкоторый закончил прошлую
 }
 @enduml
