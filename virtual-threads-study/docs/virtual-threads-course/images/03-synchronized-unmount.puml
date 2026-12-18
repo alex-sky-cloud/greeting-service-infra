@@ -8,16 +8,16 @@ skinparam sequenceParticipantBorderThickness 2
 skinparam noteBackgroundColor #FFF8E1/#FFE082
 skinparam noteBorderColor #B7791F
 
-participant "Виртуальный поток\nA" as A #E3F2FD/90CAF9
-participant "Монитор\nобъекта cell" as M #FFF8E1/FFE082
+participant "Виртуальный поток A\nплатёж со счёта 1" as A #E3F2FD/90CAF9
+participant "Монитор\nсчёта 1" as M #FFF8E1/FFE082
 participant "Носитель\nworker-1" as C #ECEFF1/B0BEC5
-participant "Виртуальный поток\nB" as B #E8F5E9/A5D6A7
+participant "Виртуальный поток B\nплатёж со счёта 2" as B #E8F5E9/A5D6A7
 
-A -> M : входит в synchronized (cell):\nвладелец монитора — A
-A -> A : Thread.sleep(100)\nвнутри блока
-A -> C : unmount: носитель свободен,\nмонитор остаётся у A
+A -> M : входит в synchronized (account):\nвладелец монитора счёта 1 — A
+A -> A : Thread.sleep(100)\nзапись в базу внутри блока
+A -> C : unmount: носитель свободен,\nмонитор счёта 1 остаётся у A
 B -> C : mount
-note over C, B : worker-1 выполняет B
-A -> C : sleep закончился:\nmount на свободный носитель
-A -> M : выходит из блока,\nмонитор свободен
+note over C, B : worker-1 выполняет B:\nB берёт монитор счёта 2
+A -> C : запись закончилась:\nmount на свободный носитель
+A -> M : списывает сумму, выходит из блока,\nмонитор счёта 1 свободен
 @enduml
