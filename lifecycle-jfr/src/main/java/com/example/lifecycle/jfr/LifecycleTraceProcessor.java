@@ -1,0 +1,112 @@
+package com.example.lifecycle.jfr;
+
+import org.flywaydb.core.Flyway;
+import org.springframework.aop.framework.Advised;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import javax.sql.DataSource;
+
+/**
+ * {@code BeanPostProcessor} только для бинов, которые нужны в разборе жизненного цикла.
+ *
+ * <ul>
+ *     <li>до инициализации пишет {@code postProcessBeforeInitialization};</li>
+ *     <li>после инициализации пишет {@code postProcessAfterInitialization} и класс объекта: у {@code @Transactional}
+ *     сервиса здесь уже CGLIB-прокси;</li>
+ *     <li>остальные бины контейнера пропускает, чтобы запись JFR не заполнялась сотнями служебных имён.</li>
+ * </ul>
+ *
+ * <p>Условие записи:</p>
+ * <ul>
+ *     <li>имя бина из списка {@code accountService}, {@code dataSource}, {@code flyway}, {@code transactionManager} и соседних;</li>
+ *     <li>или тип {@code DataSource}, {@code Flyway}, {@code PlatformTransactionManager}, {@code JdbcOperations}.</li>
+ * </ul>
+ */
+@Component
+public class LifecycleTraceProcessor implements BeanPostProcessor {
+
+    /**
+     * Шаг до {@code @PostConstruct} и {@code afterPropertiesSet}.
+     *
+     * @param bean     созданный объект
+     * @param beanName имя бина
+     * @return тот же объект, без замены
+     */
+    @Override
+    public Object postProcessBeforeInitialization(Object bean, String beanName) {
+        if (interesting(bean, beanName)) {
+            BeanSteps.commit(beanName, bean.getClass(), "postProcessBeforeInitialization", "");
+        }
+        return bean;
+    }
+
+    /**
+     * Шаг после инициализации. Здесь {@code AccountService} уже обёрнут транзакционным прокси.
+     *
+     * @param bean     объект после инициализации, возможно прокси
+     * @param beanName имя бина
+     * @return тот же объект
+     */
+    @Override
+    public Object postProcessAfterInitialization(Object bean, String beanName) {
+        if (interesting(bean, beanName)) {
+            String detail = proxyDetail(bean);
+            BeanSteps.commit(beanName, bean.getClass(), "postProcessAfterInitialization", detail);
+        }
+        return bean;
+    }
+
+    /**
+     * Оставляет в записи только бины демонстрации и инфраструктуру JDBC.
+     *
+     * @param bean     объект
+     * @param beanName имя
+     * @return {@code true}, если шаг нужно писать в JFR
+     */
+    private boolean interesting(Object bean, String beanName) {
+        if (bean instanceof DataSource
+                || bean instanceof Flyway
+                || bean instanceof PlatformTransactionManager
+                || bean instanceof JdbcOperations) {
+            return true;
+        }
+        return switch (beanName) {
+            case "accountService",
+                 "accountRepository",
+                 "accountController",
+                 "dataSourceProbeConfig",
+                 "concurrentAccountRequests",
+                 "flywayInitializer",
+                 "transactionManager" -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * Различает AOP-прокси и CGLIB-подкласс {@code @Configuration}.
+     *
+     * <ul>
+     *     <li>AOP-прокси ({@link Advised}) создают BPP, стоящие в цепочке раньше этого класса;</li>
+     *     <li>подкласс {@code @Configuration} создал {@code ConfigurationClassPostProcessor} ещё на этапе
+     *     определений, поэтому конструктор уже был вызван у CGLIB-класса.</li>
+     * </ul>
+     *
+     * @param bean объект
+     * @return короткое пояснение или пустая строка
+     */
+    private String proxyDetail(Object bean) {
+        // AOP-прокси: @Transactional сервис или @Repository с трансляцией исключений.
+        if (bean instanceof Advised) {
+            return "aopProxy=" + bean.getClass().getSimpleName();
+        }
+
+        // Не прокси, а подкласс, который подменил класс в BeanDefinition.
+        if (bean.getClass().getName().contains("$$SpringCGLIB$$")) {
+            return "configurationSubclass=" + bean.getClass().getSimpleName();
+        }
+        return "";
+    }
+}

@@ -156,8 +156,10 @@ virtual-threads-study/
 | 01.1, 01.2 | `t01/T01DispatchTasks` | `T01SendAllTest`, `T01StartCouriersTest` |
 | 02.1 | `t02/T02TariffTasks` | `T02QuotesTest` |
 | 02.2 | `t02/T02CardTasks` | `T02CardHeaderTest` |
-| 03.1 | `t03/T03Warehouse` | `T03ReserveTest` |
-| 03.2 | `t03/T03PrinterTasks` | `T03PrintReceiptTest` |
+| 03.1 | `t03/T03PaymentService` | `T03PayTest` |
+| 03.2 | `t03/T03TariffService` | `T03TariffTest` |
+| 03.3 | `t03/T03PrinterTasks` | `T03PrintReceiptTest` |
+| 03.4 | `t03/T03OrderConfirmation` | `T03ConfirmOrderTest` |
 | 04.1, 04.2 | `t04/T04RequestTasks` | `T04HandleTest`, `T04CloseDayTest` |
 | 05.1–05.3 | `t05/T05StructuredTasks` | `T05CardTest`, `T05FastestRateTest`, `T05DashboardTest` |
 

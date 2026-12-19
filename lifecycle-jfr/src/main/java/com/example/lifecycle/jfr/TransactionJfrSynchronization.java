@@ -1,0 +1,60 @@
+package com.example.lifecycle.jfr;
+
+import org.springframework.transaction.support.TransactionSynchronization;
+
+/**
+ * Колбэки текущей транзакции Spring: {@code commit} и завершение.
+ *
+ * <ul>
+ *     <li>объект регистрирует {@code AccountService} внутри {@code @Transactional}-метода;</li>
+ *     <li>Spring вызывает {@code beforeCommit} / {@code afterCommit} / {@code afterCompletion} на том же потоке;</li>
+ *     <li>JFR сам эти колбэки не пишет, поэтому событие {@link TransactionStepEvent} ставится здесь.</li>
+ * </ul>
+ */
+public class TransactionJfrSynchronization implements TransactionSynchronization {
+
+    private final String methodName;
+
+    /**
+     * Привязывает колбэки к имени метода сервиса.
+     *
+     * @param methodName метод, который открыл транзакцию, например {@code AccountService.findById}
+     */
+    public TransactionJfrSynchronization(String methodName) {
+        this.methodName = methodName;
+    }
+
+    /**
+     * Вызывается перед {@code commit} соединения {@code DataSource}.
+     *
+     * @param readOnly {@code true}, если транзакция только для чтения
+     */
+    @Override
+    public void beforeCommit(boolean readOnly) {
+        TransactionSteps.commit("beforeCommit", methodName, readOnly ? "readOnly" : "readWrite");
+    }
+
+    /**
+     * Вызывается после успешного {@code commit}.
+     */
+    @Override
+    public void afterCommit() {
+        TransactionSteps.commit("afterCommit", methodName, "");
+    }
+
+    /**
+     * Вызывается, когда транзакция закрыта.
+     *
+     * <ul>
+     *     <li>{@link #STATUS_COMMITTED} — {@code commit} прошёл;</li>
+     *     <li>{@link #STATUS_ROLLED_BACK} — был {@code rollback}.</li>
+     * </ul>
+     *
+     * @param status код завершения Spring
+     */
+    @Override
+    public void afterCompletion(int status) {
+        String detail = status == STATUS_COMMITTED ? "committed" : "rolledBack";
+        TransactionSteps.commit("afterCompletion", methodName, detail);
+    }
+}

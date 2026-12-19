@@ -1,0 +1,44 @@
+server:
+  port: 8086
+
+spring:
+  application:
+    name: lifecycle-jfr
+  threads:
+    virtual:
+      enabled: true
+  main:
+    keep-alive: true
+  datasource:
+    url: jdbc:postgresql://localhost:5436/lifecycle_jfr?currentSchema=lifecycle_jfr
+    username: app
+    password: app
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    schemas: lifecycle_jfr
+    default-schema: lifecycle_jfr
+    create-schemas: true
+    baseline-on-migrate: true
+
+lifecycle:
+  demo:
+    users: 3
+
+logging:
+  charset:
+    console: UTF-8
+  pattern:
+    console: '%d{HH:mm:ss.SSS} %-5level %logger{36} - %msg%n'
+  level:
+    com.example.lifecycle: INFO
+    org.springframework.transaction.interceptor: TRACE
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always

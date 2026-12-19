@@ -3,7 +3,7 @@ package com.example.vtcourse.t03;
 import com.example.vtcourse.common.Todo;
 
 /**
- * Тема 03. Практика: задача 2.
+ * Тема 03. Практика: задача 3.
  * Условия: {@code virtual-threads-study/docs/virtual-threads-course/03-locks-pinning-tasks.md}.
  */
 public class T03PrinterTasks {
@@ -14,8 +14,8 @@ public class T03PrinterTasks {
         this.printer = printer;
     }
 
-    /** Задача 2. Печать чека, если принтер освободился быстро. */
+    /** Задача 3. Печать чека, если принтер освободился быстро. */
     public String printReceipt(String receiptId) throws InterruptedException {
-        throw Todo.task("03.2");
+        throw Todo.task("03.3");
     }
 }

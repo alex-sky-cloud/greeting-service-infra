@@ -14,8 +14,8 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Задача 03.2. Условие: {@code docs/virtual-threads-course/03-locks-pinning-tasks.md}. */
-@DisplayName("Задача 03.2. Единственный принтер чеков")
+/** Задача 03.3. Условие: {@code docs/virtual-threads-course/03-locks-pinning-tasks.md}. */
+@DisplayName("Задача 03.3. Единственный принтер чеков")
 class T03PrintReceiptTest {
 
     private static final long SECOND_RECEIPT_DELAY_MILLIS = 30;
@@ -70,5 +70,25 @@ class T03PrintReceiptTest {
         assertThat(texts).filteredOn(text -> text.startsWith("напечатан")).hasSize(1);
         assertThat(texts).filteredOn(text -> text.startsWith("принтер занят")).hasSize(CASH_DESKS - 1);
         assertThat(printer.stats().maxInFlight()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("принтер зажевал бумагу: касса получает ошибку, следующий чек печатается")
+    void paperJam() throws Exception {
+        ReceiptPrinter printer = new ReceiptPrinter();
+        T03PrinterTasks tasks = new T03PrinterTasks(printer);
+
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<String> jammed = executor.submit(() -> tasks.printReceipt("JAM-1"));
+            Throwable jam = Timing.measureFailure(jammed::get).value();
+
+            assertThat(Timing.causedBy(jam, IllegalStateException.class)).as("замятие бумаги дошло до кассы").isTrue();
+
+            Future<String> next = executor.submit(() -> tasks.printReceipt("C-1"));
+
+            assertThat(next.get()).as("чек после замятия").isEqualTo("напечатан: C-1");
+        }
+
+        assertThat(printer.printed()).containsExactly("C-1");
     }
 }

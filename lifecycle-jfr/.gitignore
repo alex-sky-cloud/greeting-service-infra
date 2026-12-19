@@ -1,0 +1,6 @@
+.gradle/
+build/
+.idea/
+*.iml
+out/
+src/main/resources/docker-lifecycle-jfr/.env

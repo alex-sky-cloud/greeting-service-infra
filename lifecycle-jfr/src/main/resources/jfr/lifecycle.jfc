@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Узкий шаблон: пишутся только шаги Spring, свои события жизненного цикла,
+  виртуальные потоки и чтение сокета (JDBC). Остальные события JVM выключены.
+  Запуск без программного Recording:
+  java -XX:StartFlightRecording:filename=lifecycle.jfr,settings=src/main/resources/jfr/lifecycle.jfc,dumponexit=true
+-->
+<configuration version="2.0" label="Bean lifecycle" description="Spring bean lifecycle, transactions and virtual threads" provider="lifecycle-jfr">
+
+    <event name="jdk.VirtualThreadStart">
+      <setting name="enabled">true</setting>
+      <setting name="stackTrace">false</setting>
+    </event>
+
+    <event name="jdk.VirtualThreadEnd">
+      <setting name="enabled">false</setting>
+    </event>
+
+    <event name="jdk.VirtualThreadPinned">
+      <setting name="enabled">true</setting>
+      <setting name="stackTrace">true</setting>
+      <setting name="threshold">1 ms</setting>
+    </event>
+
+    <event name="jdk.SocketRead">
+      <setting name="enabled">true</setting>
+      <setting name="stackTrace">true</setting>
+      <setting name="threshold">1 ms</setting>
+    </event>
+
+    <event name="org.springframework.core.metrics.jfr.FlightRecorderStartupEvent">
+      <setting name="enabled">true</setting>
+      <setting name="stackTrace">true</setting>
+    </event>
+
+    <event name="com.example.lifecycle.jfr.BeanStep">
+      <setting name="enabled">true</setting>
+      <setting name="stackTrace">true</setting>
+    </event>
+
+    <event name="com.example.lifecycle.jfr.TransactionStep">
+      <setting name="enabled">true</setting>
+      <setting name="stackTrace">true</setting>
+    </event>
+
+</configuration>
