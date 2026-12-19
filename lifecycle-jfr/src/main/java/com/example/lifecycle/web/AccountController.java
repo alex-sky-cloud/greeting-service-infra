@@ -1,26 +1,30 @@
-package com.example.lifecycle.account;
+package com.example.lifecycle.web;
 
+import com.example.lifecycle.domain.dto.AccountResponse;
 import com.example.lifecycle.jfr.BeanSteps;
+import com.example.lifecycle.service.AccountService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Один HTTP-вход: чтение счёта.
+ * HTTP-вход для счетов.
  *
  * <ul>
- *     <li>{@code GET /accounts/{id}} — единственный endpoint модуля;</li>
+ *     <li>{@code GET /accounts/{id}} — счёт, прочитанный через {@code JdbcTemplate};</li>
  *     <li>запрос обрабатывает виртуальный поток Tomcat, потому что включён {@code spring.threads.virtual.enabled};</li>
- *     <li>сервис открывает транзакцию и ходит в PostgreSQL.</li>
+ *     <li>контроллер зависит от интерфейса {@link AccountService}, а Spring подставляет proxy реализации.</li>
  * </ul>
  */
 @RestController
+@RequestMapping("/accounts")
 public class AccountController {
 
     private final AccountService accounts;
 
     /**
-     * Сохраняет сервис. Сюда Spring подставляет уже прокси {@code AccountService}.
+     * Сохраняет сервис и пишет в JFR, какой объект пришёл: это proxy {@code AccountServiceImpl$$SpringCGLIB$$0}.
      *
      * @param accounts сервис счетов
      */
@@ -34,11 +38,10 @@ public class AccountController {
      * Возвращает счёт по номеру.
      *
      * @param id номер из пути, например {@code 1}
-     * @return строка счёта
+     * @return счёт
      */
-    @GetMapping("/accounts/{id}")
-    public Account getById(@PathVariable long id) {
-        // Tomcat отдал запрос виртуальному потоку обработчика.
+    @GetMapping("/{id}")
+    public AccountResponse getById(@PathVariable long id) {
         return accounts.findById(id);
     }
 }

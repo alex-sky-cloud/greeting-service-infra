@@ -5,6 +5,7 @@ import jdk.jfr.Recording;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -21,17 +22,26 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
 
 /**
- * После старта контекста три клиента одновременно читают счета.
+ * После старта контекста несколько клиентов одновременно читают свой счёт и его платежи.
  *
  * <ul>
  *     <li>каждый клиент — виртуальный поток из {@code Executors.newThreadPerTaskExecutor};</li>
  *     <li>имена потоков {@code user-1}, {@code user-2}, {@code user-3} — их видно в JFR как {@code jdk.VirtualThreadStart};</li>
- *     <li>запрос идёт через HTTP на единственный endpoint {@code GET /accounts/{id}}, как обычный пользователь;</li>
+ *     <li>клиент вызывает {@code GET /accounts/{id}} (путь {@code JdbcTemplate}) и {@code GET /accounts/{id}/payments}
+ *     (путь Spring Data JPA);</li>
  *     <li>после ответов запись JFR выгружается и печатается порядок шагов жизненного цикла.</li>
  * </ul>
+ *
+ * <p>{@code @Order(2)}: этот runner идёт после {@link BeanPostProcessorChain} ({@code @Order(1)}), чтобы вывод
+ * {@code [bpp]} и {@code [proxy]} не перемешался с ответами клиентов.</p>
  */
 @Component
+@Order(2)
 public class ConcurrentAccountRequests implements ApplicationRunner {
+
+    private static final int MAX_ATTEMPTS = 10;
+
+    private static final Duration RETRY_PAUSE = Duration.ofMillis(100);
 
     private final int serverPort;
 
@@ -70,14 +80,16 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
                     .connectTimeout(Duration.ofSeconds(5))
                     .build();
 
-            List<Future<String>> answers = new ArrayList<>();
+            List<Future<List<String>>> answers = new ArrayList<>();
             for (int number = 1; number <= users; number++) {
                 long accountId = number;
-                answers.add(executor.submit(() -> getAccountWithRetry(client, accountId)));
+                answers.add(executor.submit(() -> readAccountAndPayments(client, accountId)));
             }
 
-            for (Future<String> answer : answers) {
-                System.out.println("[demo] " + answer.get());
+            for (Future<List<String>> answer : answers) {
+                for (String line : answer.get()) {
+                    System.out.println("[demo] " + line);
+                }
             }
         }
 
@@ -93,36 +105,50 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
     }
 
     /**
-     * Повторяет запрос, пока Tomcat не примет соединение.
+     * Один клиент читает свой счёт, затем платежи этого счёта.
      *
      * @param client    HTTP-клиент
-     * @param accountId номер счёта
-     * @return тело ответа
+     * @param accountId номер счёта и одновременно номер клиента
+     * @return две строки ответа
      * @throws Exception ошибка HTTP после нескольких попыток
      */
-    private String getAccountWithRetry(HttpClient client, long accountId) throws Exception {
+    private List<String> readAccountAndPayments(HttpClient client, long accountId) throws Exception {
+        String account = getWithRetry(client, "/accounts/" + accountId);
+        String payments = getWithRetry(client, "/accounts/" + accountId + "/payments");
+        return List.of(account, payments);
+    }
+
+    /**
+     * Повторяет запрос, пока Tomcat не примет соединение.
+     *
+     * @param client HTTP-клиент
+     * @param path   путь, например {@code /accounts/1}
+     * @return строка с потоком, путём, статусом и телом ответа
+     * @throws Exception ошибка HTTP после нескольких попыток
+     */
+    private String getWithRetry(HttpClient client, String path) throws Exception {
         Exception last = null;
-        for (int attempt = 1; attempt <= 10; attempt++) {
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {
-                return getAccount(client, accountId);
+                return get(client, path);
             } catch (Exception failure) {
                 last = failure;
-                Thread.sleep(100);
+                Thread.sleep(RETRY_PAUSE);
             }
         }
         throw last;
     }
 
     /**
-     * Один клиент читает свой счёт через REST.
+     * Выполняет один GET-запрос.
      *
-     * @param client    HTTP-клиент
-     * @param accountId номер счёта и одновременно номер клиента
-     * @return тело ответа
+     * @param client HTTP-клиент
+     * @param path   путь
+     * @return строка с потоком, путём, статусом и телом ответа
      * @throws Exception ошибка HTTP
      */
-    private String getAccount(HttpClient client, long accountId) throws Exception {
-        URI uri = URI.create("http://127.0.0.1:" + serverPort + "/accounts/" + accountId);
+    private String get(HttpClient client, String path) throws Exception {
+        URI uri = URI.create("http://127.0.0.1:" + serverPort + path);
         HttpRequest request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(10))
                 .GET()
@@ -130,7 +156,7 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
 
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
         return Thread.currentThread().getName()
-                + "  GET /accounts/" + accountId
+                + "  GET " + path
                 + "  " + response.statusCode()
                 + "  " + response.body();
     }

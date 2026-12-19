@@ -18,8 +18,8 @@ public final class BeanSteps {
      * Фиксирует шаг жизненного цикла.
      *
      * <ul>
-     *     <li>{@code beanName} — имя бина в {@code ApplicationContext}, например {@code accountService};</li>
-     *     <li>{@code beanType} — класс объекта на этом шаге: до прокси это {@code AccountService}, после — CGLIB;</li>
+     *     <li>{@code beanName} — имя бина в {@code ApplicationContext}, например {@code accountServiceImpl};</li>
+     *     <li>{@code beanType} — класс объекта на этом шаге: до прокси это {@code AccountServiceImpl}, после — CGLIB;</li>
      *     <li>{@code step} — имя колбэка, как в {@link BeanStepEvent};</li>
      *     <li>{@code detail} — уточнение, например тип {@code DataSource} или «прокси создан».</li>
      * </ul>

@@ -4,7 +4,7 @@ package com.example.lifecycle.jfr;
  * Пишет событие {@link TransactionStepEvent} и строку в консоль.
  *
  * <ul>
- *     <li>вызов только из {@code AccountService} и {@link TransactionJfrSynchronization};</li>
+ *     <li>вызов только из сервисов {@code service.impl} и {@link TransactionJfrSynchronization};</li>
  *     <li>так в записи видны вход в {@code @Transactional} и {@code commit}, без чужих транзакций Flyway.</li>
  * </ul>
  */

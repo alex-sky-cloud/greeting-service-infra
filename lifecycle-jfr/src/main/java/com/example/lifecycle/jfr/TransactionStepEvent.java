@@ -18,9 +18,9 @@ import jdk.jfr.StackTrace;
  * </ul>
  */
 @Name("com.example.lifecycle.jfr.TransactionStep")
-@Label("Account transaction")
+@Label("Service transaction")
 @Category({"Lifecycle Demo", "Transaction"})
-@Description("JDBC transaction around AccountService.findById")
+@Description("Transaction around a @Transactional service method")
 @StackTrace(true)
 public class TransactionStepEvent extends Event {
 

@@ -2,6 +2,6 @@
 
 Отдельный Spring Boot-проект: жизненный цикл бина через JDK Flight Recorder.
 
-Стек: Java 27, Spring Boot 4, MVC, JDBC, Flyway, PostgreSQL, виртуальные потоки.
+Стек: Java 27, Spring Boot 4, MVC, Flyway, PostgreSQL, виртуальные потоки. Доступ к данным двумя способами: `JdbcTemplate` (счета) и Spring Data JPA (платежи).
 
-Как запустить и что смотреть — [profiling-study/docs/lifeCycleBean/bean-lifecycle-jfr.md](../profiling-study/docs/lifeCycleBean/bean-lifecycle-jfr.md).
+Как запустить и что смотреть — [docs/bean-lifecycle-jfr.md](docs/bean-lifecycle-jfr.md).

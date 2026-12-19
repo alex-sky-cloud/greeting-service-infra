@@ -21,7 +21,8 @@ import javax.sql.DataSource;
  *
  * <p>Условие записи:</p>
  * <ul>
- *     <li>имя бина из списка {@code accountService}, {@code dataSource}, {@code flyway}, {@code transactionManager} и соседних;</li>
+ *     <li>имя бина из списка {@code accountServiceImpl}, {@code jdbcAccountRepository}, {@code paymentRepository},
+ *     {@code entityManagerFactory}, {@code transactionManager} и соседних;</li>
  *     <li>или тип {@code DataSource}, {@code Flyway}, {@code PlatformTransactionManager}, {@code JdbcOperations}.</li>
  * </ul>
  */
@@ -44,7 +45,7 @@ public class LifecycleTraceProcessor implements BeanPostProcessor {
     }
 
     /**
-     * Шаг после инициализации. Здесь {@code AccountService} уже обёрнут транзакционным прокси.
+     * Шаг после инициализации. Здесь {@code AccountServiceImpl} уже обёрнут транзакционным прокси.
      *
      * @param bean     объект после инициализации, возможно прокси
      * @param beanName имя бина
@@ -74,9 +75,13 @@ public class LifecycleTraceProcessor implements BeanPostProcessor {
             return true;
         }
         return switch (beanName) {
-            case "accountService",
-                 "accountRepository",
+            case "accountServiceImpl",
+                 "jdbcAccountRepository",
                  "accountController",
+                 "paymentServiceImpl",
+                 "paymentRepository",
+                 "paymentController",
+                 "entityManagerFactory",
                  "dataSourceProbeConfig",
                  "concurrentAccountRequests",
                  "flywayInitializer",

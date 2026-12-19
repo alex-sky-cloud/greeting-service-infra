@@ -1,44 +1,91 @@
 server:
+  # Порт Tomcat. Переопределить при запуске: --args="--server.port=8087".
   port: 8086
 
 spring:
   application:
+    # Имя приложения: попадает в логи, actuator /info и имена метрик.
     name: lifecycle-jfr
+
   threads:
     virtual:
+      # Tomcat обрабатывает каждый HTTP-запрос в отдельном виртуальном потоке, а не в thread pool платформенных потоков.
+      # Этот же флаг переводит на виртуальные потоки @Async и планировщик @Scheduled.
       enabled: true
+
   main:
-    keep-alive: true #
+    # Не даёт JVM завершиться, когда не осталось платформенных потоков, кроме daemon.
+    # Виртуальные потоки — daemon. Если Tomcat принимает соединения только в них, JVM может решить, что работы нет,
+    # и выйти сразу после старта. keep-alive создаёт обычный поток, который держит процесс до остановки контекста.
+    keep-alive: true
+
   datasource:
+    # Адрес PostgreSQL из docker-compose (порт 5436 на хосте).
+    # currentSchema=lifecycle_jfr — схема по умолчанию для соединения: в SQL можно писать accounts без префикса схемы.
     url: jdbc:postgresql://localhost:5436/lifecycle_jfr?currentSchema=lifecycle_jfr
+    # Логин и пароль пользователя БД. В рабочем окружении их передают переменными среды, а не хранят в файле.
     username: app
     password: app
+
   flyway:
+    # Запускать миграции при старте. Flyway выполняет их в bean flywayInitializer до создания EntityManagerFactory
+    # и прикладных bean, поэтому в @PostConstruct таблицы уже есть.
     enabled: true
+    # Где искать файлы V1__name.sql. classpath: — папка src/main/resources/db/migration внутри jar.
     locations: classpath:db/migration
+    # Схемы, которыми управляет Flyway. Первая из списка — схема для служебной таблицы flyway_schema_history.
     schemas: lifecycle_jfr
+    # Схема, в которой Flyway выполняет миграции и хранит flyway_schema_history. Задана явно для ясности.
     default-schema: lifecycle_jfr
+    # Создать схему lifecycle_jfr, если её нет. Без этого первая миграция упадёт на пустой базе.
     create-schemas: true
+    # Если в схеме уже есть таблицы, но нет flyway_schema_history, отметить текущее состояние как baseline
+    # (базовую версию) и применять только миграции новее неё. Нужен при подключении Flyway к существующей базе.
+    # На новой пустой базе это свойство ничего не делает.
     baseline-on-migrate: true
+
+  jpa:
+    # Open Session In View выключен: соединение с БД не держится до конца отрисовки HTTP-ответа.
+    # Поэтому сервис переводит сущности в DTO внутри своей транзакции. По умолчанию true, и Spring Boot пишет WARN.
+    open-in-view: false
+    hibernate:
+      # Hibernate только сверяет сущности с таблицами и падает при расхождении. Схему создаёт и меняет Flyway.
+      # create/update здесь не ставят: две системы, меняющие одну схему, рано или поздно разойдутся.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        # Схема для сущностей без schema в @Table. Hibernate пишет в SQL lifecycle_jfr.payments.
+        default_schema: lifecycle_jfr
 
 lifecycle:
   demo:
+    # Собственное свойство демонстрации: сколько клиентов user-N запускает ConcurrentAccountRequests.
     users: 3
 
 logging:
   charset:
+    # Кодировка консоли, чтобы русский текст логов не превращался в знаки вопроса в Windows.
     console: UTF-8
   pattern:
+    # Формат строки: время, уровень, сокращённое имя логгера, сообщение. Без PID и имени потока, чтобы строки были короче.
     console: '%d{HH:mm:ss.SSS} %-5level %logger{36} - %msg%n'
   level:
+    # Логи кода демонстрации.
     com.example.lifecycle: INFO
+    # TransactionInterceptor пишет "Getting transaction for [...]" и "Completing transaction for [...]".
     org.springframework.transaction.interceptor: TRACE
+    # JdbcTemplate пишет каждый выполняемый SQL: так виден запрос JdbcAccountRepository.
+    org.springframework.jdbc.core.JdbcTemplate: DEBUG
+    # Hibernate пишет SQL, который он сгенерировал из derived query и JPQL: так виден запрос PaymentRepository.
+    org.hibernate.SQL: DEBUG
 
 management:
   endpoints:
     web:
       exposure:
+        # Какие actuator endpoints доступны по HTTP. Остальные (env, beans, heapdump) закрыты: они раскрывают внутренности.
         include: health,info
   endpoint:
     health:
+      # Показывать в /actuator/health состояние каждой части: db, diskSpace. Для учебного проекта; в проде — when-authorized.
       show-details: always

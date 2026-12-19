@@ -1,0 +1,63 @@
+package com.example.lifecycle.service.impl;
+
+import com.example.lifecycle.domain.dto.AccountPaymentsResponse;
+import com.example.lifecycle.domain.dto.PaymentResponse;
+import com.example.lifecycle.domain.entity.PaymentStatus;
+import com.example.lifecycle.jfr.TransactionJfrSynchronization;
+import com.example.lifecycle.jfr.TransactionSteps;
+import com.example.lifecycle.repository.PaymentRepository;
+import com.example.lifecycle.service.PaymentService;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+/**
+ * Сервис платежей на Spring Data JPA.
+ *
+ * <ul>
+ *     <li>оба запроса к {@link PaymentRepository} идут в одной транзакции этого метода: Spring Data присоединяет
+ *     свои методы к уже открытой транзакции;</li>
+ *     <li>сущности переводятся в DTO внутри транзакции, пока Hibernate ещё держит их в контексте персистентности.</li>
+ * </ul>
+ */
+@Service
+public class PaymentServiceImpl implements PaymentService {
+
+    private final PaymentRepository payments;
+
+    /**
+     * Сохраняет репозиторий. Spring передаёт сюда proxy, который создал Spring Data.
+     *
+     * @param payments репозиторий платежей
+     */
+    public PaymentServiceImpl(PaymentRepository payments) {
+        this.payments = payments;
+    }
+
+    /**
+     * Читает платежи счёта и сумму проведённых платежей.
+     *
+     * @param accountId номер счёта
+     * @return платежи и сумма
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public AccountPaymentsResponse findByAccount(long accountId) {
+        TransactionSteps.commit("methodEnter", "PaymentServiceImpl.findByAccount", "accountId=" + accountId);
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionJfrSynchronization("PaymentServiceImpl.findByAccount"));
+
+        // Derived query: условие и сортировка выведены из имени метода.
+        List<PaymentResponse> history = payments.findByAccountIdOrderByCreatedAtDesc(accountId).stream()
+                .map(PaymentResponse::from)
+                .toList();
+
+        // JPQL из @Query: сумма только проведённых платежей.
+        BigDecimal completedTotal = payments.sumAmountByAccountIdAndStatus(accountId, PaymentStatus.COMPLETED);
+
+        return new AccountPaymentsResponse(accountId, completedTotal, history);
+    }
+}

@@ -16,7 +16,7 @@ import java.util.List;
  *
  * <ul>
  *     <li>Spring {@code FlightRecorderStartupEvent} — {@code spring.context.refresh}, разбор {@code @Configuration},
- *     {@code spring.beans.instantiate} для {@code dataSource}, {@code flyway}, {@code accountService};</li>
+ *     {@code spring.beans.instantiate} для {@code dataSource}, {@code flyway}, {@code accountServiceImpl};</li>
  *     <li>{@link BeanStepEvent} — колбэки конструктора, {@code BeanPostProcessor}, {@code @PostConstruct};</li>
  *     <li>{@link TransactionStepEvent} — вход в {@code @Transactional} и {@code commit};</li>
  *     <li>{@code jdk.VirtualThreadStart} — потоки {@code user-1} … {@code user-3}.</li>
@@ -115,7 +115,7 @@ public final class PrintLifecycleRecording {
         String lower = tags.toLowerCase();
         if (name.startsWith("demo.")
                 || namedBean(lower, "datasource")
-                || namedBean(lower, "accountservice")
+                || namedBean(lower, "accountserviceimpl")
                 || namedBean(lower, "flyway")) {
             printStack(event);
         }
@@ -180,9 +180,13 @@ public final class PrintLifecycleRecording {
             return false;
         }
         String lower = tags.toLowerCase();
-        return namedBean(lower, "accountservice")
-                || namedBean(lower, "accountrepository")
+        return namedBean(lower, "accountserviceimpl")
+                || namedBean(lower, "jdbcaccountrepository")
                 || namedBean(lower, "accountcontroller")
+                || namedBean(lower, "paymentserviceimpl")
+                || namedBean(lower, "paymentrepository")
+                || namedBean(lower, "paymentcontroller")
+                || namedBean(lower, "entitymanagerfactory")
                 || namedBean(lower, "datasourceprobeconfig")
                 || namedBean(lower, "jdbctemplate")
                 || namedBean(lower, "transactionmanager")
@@ -192,7 +196,8 @@ public final class PrintLifecycleRecording {
                 || lower.contains("datasourceconfiguration$hikari")
                 || lower.contains("datasourceautoconfiguration")
                 || lower.contains("flywayautoconfiguration")
-                || lower.contains("datasourcetransactionmanagerautoconfiguration");
+                || lower.contains("datasourcetransactionmanagerautoconfiguration")
+                || lower.contains("hibernatejpaconfiguration");
     }
 
     /**

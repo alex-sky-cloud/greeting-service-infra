@@ -22,12 +22,21 @@ import java.util.List;
  *     {@code CommonAnnotationBeanPostProcessor} стоит ниже;</li>
  *     <li>для прокси печатаются advisors: по ним видно, <i>кто</i> обернул бин и <i>зачем</i>.</li>
  * </ul>
+ *
+ * <p>Зачем {@code @Order(1)}. В приложении два {@code ApplicationRunner}: этот класс и
+ * {@link ConcurrentAccountRequests}. Spring Boot вызывает runners по очереди после старта контекста и сортирует их по
+ * {@code @Order}: меньшее число идёт раньше. Без аннотации у runner порядок {@code Ordered.LOWEST_PRECEDENCE}, и
+ * порядок двух таких runners не гарантирован. Здесь нужно, чтобы цепочка BPP напечаталась до HTTP-запросов и до
+ * печати записи JFR, поэтому у этого класса {@code 1}, а у {@code ConcurrentAccountRequests} — {@code 2}.
+ * На порядок создания bean и на цепочку {@code BeanPostProcessor} это число не влияет.</p>
  */
 @Component
-@Order(0)
+@Order(1)
 public class BeanPostProcessorChain implements ApplicationRunner {
 
-    private static final List<String> PROXIED_BEANS = List.of("accountRepository", "accountService", "jdbcTemplate");
+    // Имена bean по умолчанию: имя класса с маленькой буквы, для Spring Data — имя интерфейса с маленькой буквы.
+    private static final List<String> PROXIED_BEANS =
+            List.of("jdbcAccountRepository", "accountServiceImpl", "paymentRepository", "jdbcTemplate");
 
     private final ConfigurableApplicationContext context;
 

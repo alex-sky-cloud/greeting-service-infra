@@ -47,7 +47,7 @@ public final class LifecycleRecording {
         recording.setDestination(destination);
         recording.setDumpOnExit(true);
 
-        // Шаги ApplicationStartup: instantiate DataSource, Flyway, accountService.
+        // Шаги ApplicationStartup: instantiate DataSource, Flyway, accountServiceImpl.
         recording.enable("org.springframework.core.metrics.jfr.FlightRecorderStartupEvent")
                 .withStackTrace();
 
