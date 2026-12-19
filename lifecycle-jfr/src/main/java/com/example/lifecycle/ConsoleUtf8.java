@@ -28,7 +28,21 @@ public final class ConsoleUtf8 {
      * </ul>
      */
     public static void install() {
-        System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8));
-        System.setErr(new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8));
+
+        System.setOut(
+                new PrintStream(
+                        new FileOutputStream(FileDescriptor.out),
+                        true,
+                        StandardCharsets.UTF_8
+                )
+        );
+
+        System.setErr(
+                new PrintStream(
+                        new FileOutputStream(FileDescriptor.err),
+                        true,
+                        StandardCharsets.UTF_8
+                )
+        );
     }
 }
