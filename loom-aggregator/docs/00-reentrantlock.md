@@ -26,6 +26,12 @@
 - [ReentrantLock и virtual threads](#l0-virtual)
 - [Сравнение с synchronized](#l0-synchronized)
 - [Тезисные выводы](#l0-vyvody)
+- [Практические задания](#l0-zadaniya)
+  - [Задание 1. Счётчик посылок](#l0-zadanie-1)
+  - [Задание 2. Прайс склада](#l0-zadanie-2)
+  - [Задание 3. Единственный принтер чеков](#l0-zadanie-3)
+  - [Задание 4. Тарифы доставки](#l0-zadanie-4)
+  - [Задание 5. Очередь заказов на упаковку](#l0-zadanie-5)
 
 ---
 
@@ -1172,97 +1178,500 @@ NullPointerException: 0
 
 ## Condition: await и signal
 
-**Condition** позволяет потоку ждать события и при этом не держать **lock**. Его создаёт метод `lock.newCondition`.
+### Задача
 
-Пример из бизнеса. Поток **consumer** ждёт, пока в списке появится заказ. Поток `main` добавляет заказ и будит **consumer**.
+Склад упаковывает оплаченные заказы. Сначала оплаченный заказ попадает на стол упаковки. Потом упаковщик забирает заказ со стола и упаковывает его. На столе помещаются два заказа.
 
-У **condition** своя очередь ожидания. Она отдельная от очереди **lock**.
+В программе стол — это объект класса `PackingTable`. Заказы на столе хранит его поле `orders`, очередь типа `Deque<String>`. Один элемент очереди `orders` — один заказ, то есть строка с номером заказа, например `order-1`.
 
-- `await`.
-  - Запоминает значение **state**, отпускает **lock** целиком и усыпляет поток.
-  - Поток попадает в очередь **condition**.
-- `signal`.
-  - Переносит самый давний поток из очереди **condition** в очередь **lock**.
-  - Вызывать его может только владелец **lock**.
-- После `signal` поток ещё спит.
-  - Он проснётся, когда владелец вызовет `unlock`.
-- Проснувшись, поток берёт **lock** и возвращает **state** запомненное значение.
+- Класс `Checkout` описывает задачу для потока: положить один оплаченный заказ в очередь `orders`. 
+- Класс `Packer` описывает задачу для потока: забрать заказ из очереди `orders` и упаковать его. 
 
-![Condition](images/lesson00-condition.png)
+- Это не потоки. **Поток** — отдельный объект. 
+  - Его создаёт метод `main` класса `PackingDemo` и передаёт ему задачу: `new Checkout(...)` или `new Packer(...)`. 
+  - Поток выполняет эту задачу через метод `run`.
 
-*Рис. 7. Метод `await` уводит **поток 2** в очередь **condition** и отпускает **lock**. Метод `signal` переносит **поток 2** в очередь **lock**. После `unlock` **поток 2** берёт **lock** и возвращает **state** прежнее значение.*
+Имя потоку тоже даёт метод `main`: 
+ - `Checkout-1`, `Checkout-5`, `Packer-1`, `Packer-2`. 
+ - Имя совпадает с классом задачи, чтобы в логе было видно, какую задачу поток выполняет. 
+ - Каждый такой поток — **virtual thread**.
 
-**Что делает следующий пример.** Поток `consumer` берёт lock два раза и вызывает `await`. Поток `main` добавляет заказ, печатает размеры очередей и вызывает `signal`. Переменная `orders` это список заказов, `notEmpty` это condition «в списке есть заказ».
+- **producer** — поток, который выполняет задачу класса `Checkout`.
+  - **Пример**: метод `main` запускает поток так: `Thread.ofVirtual().name("Checkout-1").start(new Checkout(table, "order-1"))`.
+    - Поток `Checkout-1` входит в метод `run` класса `Checkout` и вызывает `table.put(orderId)`.
+    - Если очередь `orders` уже содержит два заказа, поток `Checkout-1` ждёт, пока поток, который выполняет задачу класса `Packer`, заберёт заказ из очереди `orders`.
 
-**Что он показывает.** До `signal` поток ждёт в очереди condition, после `signal` он в очереди lock. Количество взятий lock после `await` снова равно 2.
+- **consumer** — `поток`, который выполняет задачу класса `Packer`.
+  - **Пример**: метод `main` запускает поток так: `Thread.ofVirtual().name("Packer-1").start(new Packer(table, packed))`.
+    - Поток `Packer-1` входит в метод `run` класса `Packer`, забирает заказ из очереди `orders` и упаковывает его `300 мс`.
+    - Если очередь `orders` пуста, поток `Packer-1` ждёт, пока `поток`, который выполняет задачу класса `Checkout`, добавит новый заказ.
+
+Дальше в тексте поток называется по имени, которое ему дал метод `main`. 
+ - Поток `Checkout-1` выполняет задачу класса `Checkout`. 
+ - Поток `Packer-1` выполняет задачу класса `Packer`. 
+ - Когда номер потока не важен, пишется полностью: поток, который выполняет задачу класса `Checkout`.
+
+**Очередь** `orders` общая для всех потоков. Поэтому очередь `orders` защищает один **lock**.
+
+Кроме защиты от одновременного изменения, потокам нужно ждать двух разных событий:
+
+ - поток, который выполняет задачу класса `Packer`, ждёт события «в очереди `orders` появился заказ»;
+ - поток, который выполняет задачу класса `Checkout`, ждёт события «в очереди `orders` освободилось место».
+
+Для каждого события программа создаёт свой объект **Condition**.
+
+**Condition**
+
+> **Condition** — объект ожидания, связанный с **lock**. 
+> 
+> Его создаёт метод `lock.newCondition()`.
+> 
+> У каждого объекта **Condition** есть своя очередь спящих потоков.
+> 
+> Поток вызывает у **Condition** метод `await` и спит в очереди этого **Condition**, пока другой поток не вызовет у того же **Condition** метод `signal`.
+
+### Код
+
+Полный код примера лежит в папке [`reentrantlock/condition`](../src/main/java/ru/interview/loom/reentrantlock/condition/) проекта `loom-aggregator`. 
+ - Классы этой папки используют только друг друга и не зависят от классов других уроков.
+
+Ниже в блоках кода показаны только поля и методы, в которых работают **lock** и **Condition**. Остальной код смотрите в файлах по ссылкам.
+
+| Класс | Что описывает класс |
+|---|---|
+| [`PackingTable`](../src/main/java/ru/interview/loom/reentrantlock/condition/PackingTable.java) | Стол упаковки. Класс хранит заказы в очереди `orders`. Метод `put` добавляет заказ в очередь `orders`, метод `take` забирает заказ из очереди `orders`. Оба метода берут `lock` и ждут через `notFull` и `notEmpty`. |
+| [`Packer`](../src/main/java/ru/interview/loom/reentrantlock/condition/Packer.java) | Задачу упаковщика для потока, то есть **consumer**. Это не поток. Метод `run` в цикле вызывает `take` и упаковывает полученный заказ. Метод `main` класса `PackingDemo` создаёт поток и передаёт ему эту задачу. |
+| [`Checkout`](../src/main/java/ru/interview/loom/reentrantlock/condition/Checkout.java) | Задачу оформления одного оплаченного заказа для потока, то есть **producer**. Это не поток. Метод `run` вызывает `put`. Метод `main` класса `PackingDemo` создаёт поток и передаёт ему эту задачу. |
+| [`PackingDemo`](../src/main/java/ru/interview/loom/reentrantlock/condition/PackingDemo.java) | Запуск примера. Метод `main` создаёт стол и запускает **virtual threads**. Каждому потоку метод `main` передаёт задачу класса `Packer` или класса `Checkout`. |
+| [`OfferDemo`](../src/main/java/ru/interview/loom/reentrantlock/condition/OfferDemo.java) | Вариант стола без ожидания. Метод `offer` не вызывает `await`, а сразу возвращает `false`, если очередь `orders` заполнена. |
+| [`PackingLog`](../src/main/java/ru/interview/loom/reentrantlock/condition/PackingLog.java) | Вывод в консоль. Метод `log` печатает время от старта, имя потока и сообщение. |
+
+#### Поля класса PackingTable: один lock и два Condition
+
+Код из класса [`PackingTable`](../src/main/java/ru/interview/loom/reentrantlock/condition/PackingTable.java):
 
 ```java
-public static void main(String[] args) throws Exception {
-    // lock: общий lock
-    ReentrantLock lock = new ReentrantLock();
-    // notEmpty: condition с условием "в списке есть заказ", создаётся из lock
-    Condition notEmpty = lock.newCondition();
-    // orders: список заказов, в начале пустой
-    List<String> orders = new ArrayList<>();
-    // consumer: поток, который ждёт появления заказа
-    Thread consumer = Thread.ofPlatform().name("consumer").start(() -> {
-        // consumer берёт lock
-        lock.lock();
-        // consumer берёт lock второй раз, чтобы было видно, что число запоминается
-        lock.lock();
-        try {
-            // Печатаем, сколько раз consumer взял lock до ожидания
-            System.out.println("consumer: взял lock раз до await = " + lock.getHoldCount());
-            // Пока заказов нет, ждём
-            while (orders.isEmpty()) {
-                // await отпускает lock целиком и усыпляет поток до signal
-                notEmpty.await();
-            }
-            // Заказ появился, забираем его и печатаем, сколько раз lock взят теперь
-            System.out.println("consumer взял " + orders.remove(0) + ", взял lock раз после await = " + lock.getHoldCount());
-        } catch (InterruptedException e) {
-            throw new RuntimeException(e);
-        } finally {
-            // Два захвата, поэтому два unlock
-            lock.unlock();
-            lock.unlock();
-        }
-    });
-    // Ждём, пока consumer заснёт в await
-    while (consumer.getState() != Thread.State.WAITING) {
-        Thread.onSpinWait();
-    }
-    // main берёт lock, это возможно, потому что await отпустил его
+private final ReentrantLock lock = new ReentrantLock();
+
+/** Данное поле предназначено для ожидания, пока в очереди orders появится заказ. */
+private final Condition notEmpty = lock.newCondition();
+
+/** Данное поле предназначено для ожидания, пока в очереди orders освободится место. */
+private final Condition notFull = lock.newCondition();
+
+private final Deque<String> orders = new ArrayDeque<>();
+
+private final int capacity;
+```
+
+Что хранит каждое поле.
+
+- `orders` — очередь заказов, тип `Deque<String>`.
+  - Один элемент очереди `orders` — один заказ, например `order-1`.
+- `capacity` — сколько заказов может содержать очередь `orders`.
+  - В примере `capacity` равно 2.
+- `lock` — объект `ReentrantLock`.
+  - `lock` защищает очередь `orders`: в каждый момент очередь `orders` меняет только один поток.
+  - У `lock` есть своя очередь. В ней спят потоки, которые вызвали `lock.lock()`, пока `lock` держал другой поток.
+- `notEmpty` — объект **Condition**.
+  - Данное поле предназначено для ожидания, пока в очереди `orders` появится заказ.
+- `notFull` — объект **Condition**.
+  - Данное поле предназначено для ожидания, пока в очереди `orders` освободится место.
+
+Оба **Condition** создаёт метод `newCondition()` одного и того же объекта `lock`. Однако каждый вызов `lock.newCondition()` создаёт новый объект. Поэтому `notEmpty` и `notFull` — два разных объекта, и у каждого из них своя очередь спящих потоков.
+
+Общее у `notEmpty` и `notFull` одно: оба объекта связаны с одним `lock`. Поэтому метод `await` у `notEmpty` и метод `await` у `notFull` отпускают именно этот `lock`.
+
+Итого у стола три очереди потоков: очередь `lock`, очередь `notEmpty` и очередь `notFull`.
+
+#### Метод put: поток, который выполняет задачу класса Checkout, добавляет заказ в очередь orders
+
+Код из класса [`PackingTable`](../src/main/java/ru/interview/loom/reentrantlock/condition/PackingTable.java):
+
+```java
+public void put(String orderId) throws InterruptedException {
     lock.lock();
     try {
-        // Добавляем заказ
-        orders.add("заказ 501");
-        // Печатаем, сколько потоков ждёт в очереди condition и в очереди lock
-        System.out.println("До signal: в очереди condition " + lock.getWaitQueueLength(notEmpty)
-                + ", в очереди lock " + lock.getQueueLength());
-        // signal переносит consumer из очереди condition в очередь lock
-        notEmpty.signal();
-        // Печатаем те же числа после signal и состояние consumer
-        System.out.println("После signal: в очереди condition " + lock.getWaitQueueLength(notEmpty)
-                + ", в очереди lock " + lock.getQueueLength()
-                + ", состояние consumer = " + consumer.getState());
+        // в orders уже capacity заказов, свободного места нет
+            while (orders.size() == capacity) {
+                PackingLog.log("очередь orders заполнена, " + orderId + " ждёт: вызываю notFull.await()");
+
+                // ждём notFull: take заберёт заказ, освободит место и вызовет signal
+                notFull.await();
+            }
+
+            orders.addLast(orderId);
+            PackingLog.log("добавил " + orderId + " в orders, размер " + orders.size() + ": вызываю notEmpty.signal()");
+
+            // в orders появился заказ: будим поток, который в take ждал notEmpty
+            notEmpty.signal();
     } finally {
-        // main отпускает lock, и consumer просыпается
         lock.unlock();
     }
-    // Ждём consumer
-    consumer.join();
 }
 ```
 
-Вывод программы:
+Класс `Checkout` сам метод `put` не вызывает. Поток, которому метод `main` передал задачу класса `Checkout`, вызывает метод `put`. Параметр `orderId` — номер заказа, например `order-5`.
+
+**Строка `lock.lock()`.**
+
+Допустим, в метод `put` одновременно вошли десять потоков, и каждый из них выполняет задачу класса `Checkout`.
+
+1. Первый поток, который выполняет задачу класса `Checkout`, например `Checkout-1`, вызывает `lock.lock()` и берёт `lock`.
+2. Остальные девять потоков, которые выполняют задачу класса `Checkout`, тоже вызывают `lock.lock()`. Однако `lock` уже держит поток `Checkout-1`. Поэтому метод `lock()` не возвращает управление этим девяти потокам. Каждый из них встаёт в очередь `lock` и засыпает.
+3. Спящий поток не перескакивает строку `lock.lock()` и не уходит выполнять другие методы. Поток выполняет команды строго по порядку. Следующая команда для него — вход в блок `try`, и поток доберётся до неё только после того, как получит `lock`.
+4. Метод `take` берёт тот же `lock`. Поэтому поток, который выполняет задачу класса `Packer`, который в это время вызвал `take`, тоже встаёт в очередь `lock` и ждёт.
+
+Значит, в блок `try` заходит только поток, который взял `lock`. Пока этот поток не вызовет `unlock` или `await`, ни один другой поток не выполняет код внутри `put` и `take`.
+
+**Цикл `while (orders.size() == capacity)`.**
+
+Поток, который выполняет задачу класса `Checkout`, проверяет, содержит ли очередь `orders` уже `capacity` заказов. В примере `capacity` равно 2.
+
+- Если очередь `orders` содержит меньше двух заказов, условие ложно. Поток, который выполняет задачу класса `Checkout`, сразу переходит к строке `orders.addLast(orderId)`.
+- Если очередь `orders` содержит два заказа, условие истинно. Поток, который выполняет задачу класса `Checkout`, выполняет тело цикла: печатает сообщение в лог и вызывает `notFull.await()`.
+
+**Строка `notFull.await()`.**
+
+`notFull` — объект **Condition**, у которого своя очередь спящих потоков. Метод `await` делает три действия.
+
+1. Метод `await` ставит поток, который выполняет задачу класса `Checkout`, в очередь `notFull`.
+2. Метод `await` отпускает `lock`. Поэтому поток, который выполняет задачу класса `Packer`, из очереди `lock` может взять `lock`, войти в метод `take` и забрать заказ из очереди `orders`.
+3. Метод `await` усыпляет поток, который выполняет задачу класса `Checkout`.
+
+Поток, который выполняет задачу класса `Checkout`, попал в очередь `notFull`, потому что сам вызвал `await` у объекта `notFull`. Другого способа попасть в очередь `notFull` нет.
+
+Поток, который выполняет задачу класса `Checkout`, спит, пока поток, который выполняет задачу класса `Packer`, не вызовет `notFull.signal()` в методе `take`. После этого поток, который выполняет задачу класса `Checkout`, дожидается `lock`, выходит из `await` и снова проверяет условие цикла `while`.
+
+**Строка `orders.addLast(orderId)`.**
+
+Поток, который выполняет задачу класса `Checkout`, добавляет номер заказа в конец очереди `orders`. Теперь очередь `orders` содержит на один заказ больше.
+
+**Строка `notEmpty.signal()`.**
+
+Поток, который выполняет задачу класса `Checkout`, только что добавил заказ. Этого события ждут потоки, которые выполняют задачу класса `Packer` и спят в очереди `notEmpty`.
+
+Потоки, которые выполняют задачу класса `Packer`, попали в очередь `notEmpty` раньше. Каждый из них в методе `take` увидел пустую очередь `orders` и вызвал `notEmpty.await()`.
+
+Метод `notEmpty.signal()` берёт из очереди `notEmpty` поток, который выполняет задачу класса `Packer`, который спит дольше всех, и переносит его в очередь `lock`. Если очередь `notEmpty` пуста, метод `signal` ничего не делает.
+
+Поток, который выполняет задачу класса `Checkout`, вызывает `signal` у `notEmpty`, а не у `notFull`. Вызов `notFull.signal()` перебирал бы только очередь `notFull`, где спят другие потоки, которые выполняют задачу класса `Checkout`. Поток, который выполняет задачу класса `Packer`, из очереди `notEmpty` такой вызов не разбудил бы.
+
+**Блок `finally` и `lock.unlock()`.**
+
+Метод `put` ничего не возвращает (`void`). Поэтому поток, который выполняет задачу класса `Checkout`, выполняет `finally` после последней инструкции блока `try`, то есть после `notEmpty.signal()`. Если внутри `try` возникло исключение, например `InterruptedException` из `await`, поток тоже выполняет `finally`.
+
+Метод `unlock` освобождает `lock`. Теперь первый поток из очереди `lock` просыпается и берёт `lock`.
+
+#### Метод take: поток, который выполняет задачу класса Packer, забирает заказ из очереди orders
+
+Код из класса [`PackingTable`](../src/main/java/ru/interview/loom/reentrantlock/condition/PackingTable.java):
+
+```java
+public String take() throws InterruptedException {
+    lock.lock();
+    try {
+        // в orders нет заказов, забирать нечего
+            while (orders.isEmpty()) {
+                PackingLog.log("очередь orders пуста: вызываю notEmpty.await()");
+
+            // ждём notEmpty: put положит заказ и вызовет signal
+            notEmpty.await();
+        }
+
+        String orderId = orders.removeFirst();
+        PackingLog.log("взял " + orderId + " из orders, размер " + orders.size() + ": вызываю notFull.signal()");
+
+        // в orders освободилось место: будим поток, который в put ждал notFull
+        notFull.signal();
+
+        return orderId;
+    } finally {
+        lock.unlock();
+    }
+}
+```
+
+Класс `Packer` сам метод `take` не вызывает. Поток, которому метод `main` передал задачу класса `Packer`, вызывает метод `take`. Метод `take` устроен зеркально методу `put`.
+
+**Строка `lock.lock()`.**
+
+Поток, который выполняет задачу класса `Packer`, берёт тот же `lock`, что и метод `put`. Если `lock` держит другой поток, поток, который выполняет задачу класса `Packer`, встаёт в очередь `lock` и спит. В блок `try` заходит только поток, который взял `lock`.
+
+**Цикл `while (orders.isEmpty())`.**
+
+Поток, который выполняет задачу класса `Packer`, проверяет, есть ли в очереди `orders` хотя бы один заказ. Если очередь `orders` пуста, поток, который выполняет задачу класса `Packer`, выполняет тело цикла и вызывает `notEmpty.await()`.
+
+**Строка `notEmpty.await()`.**
+
+Метод `await` ставит поток, который выполняет задачу класса `Packer`, в очередь `notEmpty`, отпускает `lock` и усыпляет поток. Поэтому поток, который выполняет задачу класса `Checkout`, может взять `lock` и войти в метод `put`.
+
+Поток, который выполняет задачу класса `Packer`, попал в очередь `notEmpty`, потому что сам вызвал `await` у объекта `notEmpty`. Поток, который выполняет задачу класса `Packer`, спит, пока поток, который выполняет задачу класса `Checkout`, не вызовет `notEmpty.signal()` в методе `put`.
+
+**Строка `orders.removeFirst()`.**
+
+Поток, который выполняет задачу класса `Packer`, забирает первый заказ из очереди `orders`. Теперь в очереди `orders` есть свободное место.
+
+**Строка `notFull.signal()`.**
+
+Свободного места в очереди `orders` ждут потоки, которые выполняют задачу класса `Checkout` и спят в очереди `notFull`. Метод `notFull.signal()` переносит один такой поток в очередь `lock`.
+
+**Строка `return orderId` внутри `try`.**
+
+Метод `take` возвращает значение прямо из блока `try`. Блок `finally` при этом всё равно выполняется. Порядок такой.
+
+1. Поток, который выполняет задачу класса `Packer`, вычисляет значение для `return`, то есть номер заказа из переменной `orderId`.
+2. Поток, который выполняет задачу класса `Packer`, выполняет блок `finally` и вызывает `lock.unlock()`.
+3. Только после этого метод `take` возвращает номер заказа в метод `run` класса `Packer`.
+
+Значит, метод `run` класса `Packer` получает номер заказа уже после того, как `lock` освобождён. Упаковка заказа 300 мс идёт без `lock`, и в это время другие потоки могут работать с очередью `orders`.
+
+#### Как потоки попадают в очереди lock, notEmpty и notFull
+
+У стола три очереди. Поток попадает в каждую из них только своим путём.
+
+| Очередь | Какой поток в ней спит | Почему поток туда попал | Кто переносит поток дальше |
+|---|---|---|---|
+| очередь `lock` | любой поток | Поток вызвал `lock.lock()`, когда `lock` держал другой поток. Или метод `signal` перенёс поток из очереди **Condition**. | Метод `unlock`: после него первый поток из очереди `lock` берёт `lock`. |
+| очередь `notEmpty` | только поток, который выполняет задачу класса `Packer` | Поток, который выполняет задачу класса `Packer`, в методе `take` увидел пустую очередь `orders` и вызвал `notEmpty.await()`. | Поток, который выполняет задачу класса `Checkout`, вызывает `notEmpty.signal()` в методе `put`. |
+| очередь `notFull` | только поток, который выполняет задачу класса `Checkout` | Поток, который выполняет задачу класса `Checkout`, в методе `put` увидел заполненную очередь `orders` и вызвал `notFull.await()`. | Поток, который выполняет задачу класса `Packer`, вызывает `notFull.signal()` в методе `take`. |
+
+Поток, который выполняет задачу класса `Packer`, никогда не вызывает `notFull.await()`, а поток, который выполняет задачу класса `Checkout`, никогда не вызывает `notEmpty.await()`. Поэтому в очереди `notEmpty` спят только потоки, которые выполняют задачу класса `Packer`. В очереди `notFull` спят только потоки, которые выполняют задачу класса `Checkout`. Благодаря этому `signal` будит именно тот поток, которому нужно событие.
+
+Если бы потоки с обеими задачами спали в очереди одного **Condition**, `signal` мог бы разбудить не тот поток. Например, поток, который выполняет задачу класса `Checkout`, добавил заказ и разбудил другой поток с той же задачей. Этот поток увидел бы заполненную очередь `orders` и снова уснул, а поток, который выполняет задачу класса `Packer`, продолжал бы спать.
+
+#### Метод offer: return вместо await
+
+Метод `put` ждёт через `await`, пока в очереди `orders` не освободится место. Есть второй способ работать с заполненной очередью: не ждать, а сразу выйти из метода через `return`. Этот способ показывает класс [`OfferDemo`](../src/main/java/ru/interview/loom/reentrantlock/condition/OfferDemo.java).
+
+```java
+public boolean offer(String orderId) {
+    lock.lock();
+    try {
+        // очередь orders заполнена: сразу выходим с false, поток не ждёт
+        if (orders.size() == CAPACITY) {
+            System.out.println("offer " + orderId + ": очередь orders заполнена, return false");
+            return false;
+        }
+
+        orders.addLast(orderId);
+        System.out.println("offer " + orderId + ": положил, в очереди orders " + orders.size() + ", return true");
+        return true;
+    } finally {
+        // finally выполняется после вычисления значения return, но до выхода из метода
+        lock.unlock();
+        System.out.println("offer " + orderId + ": finally выполнил unlock");
+    }
+}
+```
+
+Метод `main` класса `OfferDemo` три раза вызывает `offer`. Очередь `orders` вмещает два заказа.
 
 ```text
-consumer: взял lock раз до await = 2
-До signal: в очереди condition 1, в очереди lock 0
-После signal: в очереди condition 0, в очереди lock 1, состояние consumer = WAITING
-consumer взял заказ 501, взял lock раз после await = 2
+offer order-1: положил, в очереди orders 1, return true
+offer order-1: finally выполнил unlock
+main: offer вернул true, lock занят = false
+offer order-2: положил, в очереди orders 2, return true
+offer order-2: finally выполнил unlock
+main: offer вернул true, lock занят = false
+offer order-3: очередь orders заполнена, return false
+offer order-3: finally выполнил unlock
+main: offer вернул false, lock занят = false
 ```
+
+Чем метод `offer` отличается от метода `put`.
+
+- **Метод `put` ждёт.** Если очередь `orders` заполнена, поток вызывает `notFull.await()`, отпускает `lock` и спит в очереди `notFull`. Метод `put` вернёт управление только после того, как добавит заказ.
+- **Метод `offer` не ждёт.** Если очередь `orders` заполнена, поток выполняет `return false`. Заказ не добавлен, и вызывающий код сам решает, что делать дальше: повторить позже или отказать покупателю. **Condition** методу `offer` не нужен.
+
+Что общего у методов `put` и `offer`: в обоих `lock.unlock()` стоит в `finally`.
+
+- В методе `offer` два выхода через `return`: `return false` и `return true`. На каждом из них поток сначала вычисляет значение, потом выполняет `finally` с `unlock`, и только потом выходит из метода. В выводе строка `finally выполнил unlock` стоит после `return false`, но перед строкой `main: offer вернул false`.
+- Если бы `unlock` стоял не в `finally`, а после блока `if`, то при `return false` поток вышел бы из метода и не вызвал `unlock`. `lock` остался бы занятым навсегда, и все остальные потоки уснули бы в очереди `lock` без пробуждения.
+
+#### Класс Packer: работа упаковщика (consumer)
+
+Код из класса [`Packer`](../src/main/java/ru/interview/loom/reentrantlock/condition/Packer.java):
+
+```java
+@Override
+public void run() {
+    try {
+        while (true) {
+            // если orders пуста, take вызывает notEmpty.await() и ждёт, пока put положит заказ
+            String orderId = table.take();
+
+            // упаковка коробки
+            Thread.sleep(PACKING_MILLIS);
+            PackingLog.log("упаковал " + orderId);
+
+            // отмечаем ещё один упакованный заказ
+            packed.countDown();
+        }
+    } catch (InterruptedException interruption) {
+        PackingLog.log("смена закончилась");
+    }
+}
+```
+
+Поток, которому метод `main` передал задачу `new Packer(table, packed)`, выполняет метод `run` класса `Packer`. В логе этот поток называется `Packer-1`.
+
+1. Поток, который выполняет задачу класса `Packer`, вызывает `table.take()` и получает номер заказа. Если очередь `orders` пуста, поток, который выполняет задачу класса `Packer`, спит внутри `take` в очереди `notEmpty`.
+2. Поток, который выполняет задачу класса `Packer`, упаковывает заказ. В примере упаковку заменяет `Thread.sleep` на 300 мс. В это время поток не держит `lock`.
+3. Поток, который выполняет задачу класса `Packer`, вызывает `packed.countDown()`. Объект `packed` типа `CountDownLatch` считает упакованные заказы, чтобы метод `main` знал, когда упакованы все пять заказов.
+4. Поток, который выполняет задачу класса `Packer`, повторяет цикл.
+
+Цикл заканчивает метод `main`. Метод `main` вызывает `interrupt()` у потока, который выполняет задачу класса `Packer`. Тогда метод `await` внутри `take` бросает `InterruptedException`, и поток, который выполняет задачу класса `Packer`, выходит из цикла.
+
+#### Класс Checkout: оформление заказа (producer)
+
+Код из класса [`Checkout`](../src/main/java/ru/interview/loom/reentrantlock/condition/Checkout.java):
+
+```java
+@Override
+public void run() {
+    try {
+        // если orders заполнена, put вызывает notFull.await() и ждёт, пока take освободит место
+        table.put(orderId);
+    } catch (InterruptedException interruption) {
+        PackingLog.log("оформление " + orderId + " отменено");
+    }
+}
+```
+
+Поток, которому метод `main` передал задачу `new Checkout(table, "order-5")`, выполняет метод `run` класса `Checkout`. В логе этот поток называется `Checkout-5`. Поле `orderId` хранит номер заказа, например `order-5`.
+
+Поток, который выполняет задачу класса `Checkout`, вызывает `table.put(orderId)`. Если очередь `orders` заполнена, поток, который выполняет задачу класса `Checkout`, спит внутри `put` в очереди `notFull`, пока поток, который выполняет задачу класса `Packer`, не заберёт заказ.
+
+#### Класс PackingDemo: где создаются virtual threads
+
+Код из метода `main` класса [`PackingDemo`](../src/main/java/ru/interview/loom/reentrantlock/condition/PackingDemo.java):
+
+```java
+// упаковщики приходят на смену раньше первого заказа; имя потока = имя класса задачи + номер
+List<Thread> packers = new ArrayList<>();
+for (int number = 1; number <= PACKERS; number++) {
+    Thread packer = Thread.ofVirtual().name("Packer-" + number).start(new Packer(table, packed));
+    packers.add(packer);
+
+    // orders ещё пуста, поэтому take вызывает notEmpty.await(); ждём этого, чтобы Packer-1 стоял в очереди первым
+    while (table.packersWaiting() < number) {
+        Thread.onSpinWait();
+    }
+}
+
+// покупатели оплачивают заказы один за другим
+List<Thread> checkouts = new ArrayList<>();
+for (int number = 1; number <= ORDERS; number++) {
+    Thread checkout = Thread.ofVirtual().name("Checkout-" + number).start(new Checkout(table, "order-" + number));
+    checkouts.add(checkout);
+
+    Thread.sleep(CHECKOUT_GAP_MILLIS);
+}
+```
+
+Метод `main` создаёт стол на два заказа и запускает потоки в два этапа.
+
+1. Метод `main` создаёт **virtual thread** `Packer-1`, который выполняет задачу `new Packer(table, packed)`. Очередь `orders` пуста, поэтому поток `Packer-1` засыпает в очереди `notEmpty`. Метод `main` ждёт этого через `packersWaiting()` и только потом создаёт поток `Packer-2`. Поэтому в очереди `notEmpty` поток `Packer-1` всегда стоит первым.
+2. Метод `main` создаёт пять **virtual thread** от `Checkout-1` до `Checkout-5` с паузой 20 мс между ними. Каждый поток выполняет задачу `new Checkout(table, "order-N")`, где `N` — номер заказа.
+
+В конце метод `main` ждёт, пока счётчик `packed` дойдёт до нуля, то есть пока упакуют все пять заказов. Затем метод `main` вызывает `interrupt()` у потоков `Packer-1` и `Packer-2`.
+
+#### Запуск и вывод
+
+```bash
+
+cd /d/Project_infra/greeting-service-infra/loom-aggregator
+javac -encoding UTF-8 -d out src/main/java/ru/interview/loom/reentrantlock/condition/*.java
+java -Dstdout.encoding=UTF-8 -cp out ru.interview.loom.reentrantlock.condition.PackingDemo
+java -Dstdout.encoding=UTF-8 -cp out ru.interview.loom.reentrantlock.condition.OfferDemo
+```
+
+Вывод `PackingDemo`:
+
+```text
+[   0 мс] Packer-1   | очередь orders пуста: вызываю notEmpty.await()
+[  27 мс] Packer-2   | очередь orders пуста: вызываю notEmpty.await()
+[  28 мс] main       | в очереди notEmpty спят потоков: 2
+[  31 мс] Checkout-1 | добавил order-1 в orders, размер 1: вызываю notEmpty.signal()
+[  31 мс] Packer-1   | взял order-1 из orders, размер 0: вызываю notFull.signal()
+[  50 мс] Checkout-2 | добавил order-2 в orders, размер 1: вызываю notEmpty.signal()
+[  51 мс] Packer-2   | взял order-2 из orders, размер 0: вызываю notFull.signal()
+[  70 мс] Checkout-3 | добавил order-3 в orders, размер 1: вызываю notEmpty.signal()
+[  90 мс] Checkout-4 | добавил order-4 в orders, размер 2: вызываю notEmpty.signal()
+[ 112 мс] Checkout-5 | очередь orders заполнена, order-5 ждёт: вызываю notFull.await()
+[ 334 мс] Packer-1   | упаковал order-1
+[ 336 мс] Packer-1   | взял order-3 из orders, размер 1: вызываю notFull.signal()
+[ 338 мс] Checkout-5 | добавил order-5 в orders, размер 2: вызываю notEmpty.signal()
+[ 353 мс] Packer-2   | упаковал order-2
+[ 355 мс] Packer-2   | взял order-4 из orders, размер 1: вызываю notFull.signal()
+[ 640 мс] Packer-1   | упаковал order-3
+[ 640 мс] Packer-1   | взял order-5 из orders, размер 0: вызываю notFull.signal()
+[ 658 мс] Packer-2   | упаковал order-4
+[ 658 мс] Packer-2   | очередь orders пуста: вызываю notEmpty.await()
+[ 942 мс] Packer-1   | упаковал order-5
+[ 942 мс] Packer-1   | очередь orders пуста: вызываю notEmpty.await()
+[ 943 мс] Packer-1   | смена закончилась
+[ 943 мс] Packer-2   | смена закончилась
+[ 943 мс] main       | все заказы упакованы
+```
+
+Миллисекунды у вас будут другими. Порядок событий для каждого заказа сохранится.
+
+Вывод `OfferDemo` показан выше, в подразделе «Метод offer: return вместо await».
+
+### Как это работает
+
+#### Зачем Condition, если есть lock
+
+`lock` защищает очередь `orders` от одновременного изменения. Однако `lock` не умеет ждать события «в очереди `orders` появился заказ».
+
+Без **Condition** поток `Packer-1` мог бы держать `lock` и проверять `orders.isEmpty()` в цикле. Тогда поток `Checkout-1` не смог бы взять `lock` и добавить заказ, потому что `lock` держит поток `Packer-1`.
+
+Метод `notEmpty.await()` решает эту проблему. Поток `Packer-1` вызывает `await`, и метод `await` отпускает `lock`. После этого поток `Checkout-1` берёт `lock` и добавляет заказ.
+
+#### Что await запоминает
+
+Поток может взять `ReentrantLock` несколько раз подряд, например когда один метод под `lock` вызывает другой метод под тем же `lock`. Тогда **state** у `lock` больше 1.
+
+Метод `await` запоминает значение **state** и отпускает `lock` целиком, то есть ставит **state** в 0. Когда поток после `signal` снова получает `lock`, метод `await` восстанавливает запомненное значение **state**.
+
+Для **virtual thread** сон в `await` — это **park**. Поток снимается с **carrier thread**, и **carrier thread** выполняет другие **virtual thread**.
+
+#### После signal поток ещё спит
+
+Метод `signal` только переносит поток из очереди **Condition** в очередь `lock`. `lock` в этот момент держит поток, который вызвал `signal`.
+
+Поэтому разбуженный поток выходит из `await` только после того, как поток, вызвавший `signal`, вызовет `unlock`.
+
+Вызывать `await` и `signal` может только поток, который держит `lock`. Иначе метод бросает `IllegalMonitorStateException`.
+
+#### Почему while, а не if
+
+Поток, который вышел из `await`, проверяет условие ещё раз. Между `signal` и пробуждением другой поток мог взять `lock` раньше и забрать заказ из очереди `orders`.
+
+Кроме того, документация `Condition` допускает пробуждение без `signal`. Цикл `while` после такого пробуждения снова отправляет поток в `await`.
+
+#### Что видно в выводе
+
+- В 28 мс оба потока, которые выполняют задачу класса `Packer`, спят в очереди `notEmpty`, а `lock` свободен. Поэтому поток `Checkout-1` сразу берёт `lock` и добавляет `order-1`.
+- В 112 мс очередь `orders` содержит `order-3` и `order-4`. Поток `Checkout-5` вызывает `notFull.await()` и спит в очереди `notFull`.
+- В 336 мс поток `Packer-1` забирает `order-3` и вызывает `notFull.signal()`. Поток `Checkout-5` получает `lock` после `unlock` и в 338 мс добавляет `order-5`.
+- В конце метод `main` вызывает `interrupt()` у потоков `Packer-1` и `Packer-2`. Оба потока спят в `notEmpty.await()`, поэтому `await` бросает `InterruptedException`, и оба потока выходят из цикла.
+
+### Рисунок
+
+![Condition](images/lesson00-condition.png)
+
+*Рис. 7. Потоки, которые выполняют задачу класса `Packer`, ждут заказ в очереди `notEmpty`. Потоки, которые выполняют задачу класса `Checkout`, ждут место в очереди `notFull`. Метод `signal` переносит поток в очередь `lock`, и поток берёт `lock` после `unlock`.*
+
+Каждая строка рисунка — один момент из вывода `PackingDemo`. Столбцы показывают заказы в очереди `orders`, владельца `lock` и три очереди потоков.
+
+1. **Очередь `orders` пуста.** Потоки `Packer-1` и `Packer-2` по очереди взяли `lock`, увидели пустую очередь `orders` и вызвали `notEmpty.await()`. Метод `await` отпустил `lock`, поэтому владельца у `lock` нет. Оба потока, которые выполняют задачу класса `Packer`, спят в очереди `notEmpty`.
+2. **Checkout-1 добавил order-1.** Поток `Checkout-1` взял свободный `lock` и добавил `order-1` в очередь `orders`. Затем поток `Checkout-1` вызвал `notEmpty.signal()`. Метод `signal` перенёс поток `Packer-1` из очереди `notEmpty` в очередь `lock`. Поток `Packer-1` ещё спит, потому что `lock` держит поток `Checkout-1`.
+3. **Checkout-1 вызвал unlock.** `lock` освободился. Поток `Packer-1` проснулся, взял `lock`, вышел из `await` и забрал `order-1` из очереди `orders`. Поток `Packer-2` всё ещё спит в очереди `notEmpty`.
+4. **Очередь `orders` заполнена.** Очередь `orders` содержит `order-3` и `order-4`, а потоки `Packer-1` и `Packer-2` упаковывают `order-1` и `order-2` без `lock`. Поток `Checkout-5` взял `lock`, увидел заполненную очередь `orders` и вызвал `notFull.await()`. Метод `await` отпустил `lock`, и поток `Checkout-5` спит в очереди `notFull`.
+5. **Packer-1 взял order-3.** Поток `Packer-1` упаковал `order-1`, взял `lock` и забрал `order-3` из очереди `orders`. Затем поток `Packer-1` вызвал `notFull.signal()`. Метод `signal` перенёс поток `Checkout-5` в очередь `lock`. После `unlock` поток `Checkout-5` возьмёт `lock` и добавит `order-5` на освободившееся место.
 
 ---
 
@@ -1557,3 +1966,145 @@ public static void main(String[] args) throws Exception {
 - В **nonfair** новый поток может обогнать очередь. В **fair** очередь соблюдается.
 - `await` переносит поток в очередь **condition**, а `signal` возвращает его в очередь **lock**.
 - **virtual thread** при ожидании **lock** делает **unmount**, и **carrier thread** работает дальше.
+
+---
+
+<a id="l0-zadaniya"></a>
+
+## Практические задания
+
+Пять заданий закрывают весь урок. В каждом задании есть класс-заготовка: имена методов и параметры уже стоят, тело бросает `UnsupportedOperationException("TODO")`. Замените эту строку своим кодом. Имена классов, методов и параметров менять нельзя: по ним тест находит решение.
+
+Заготовки лежат в `src/main/java/ru/interview/loom/lessons/lesson00/`. Потоки, классы вроде `Checkout` и `Packer`, поля `lock` и объекты **Condition** в заготовках не созданы. Это часть решения: кто выполняет задание, сам объявляет поля, сам берёт `lock`, сам вызывает `await` и `signal`. Тест задания сам запускает потоки и вызывает ваши методы.
+
+Другие классы и тесты менять не нужно. Пока заготовка не написана, тест падает. Это нормально.
+
+Команды ниже запускаются в каталоге `loom-aggregator`, где лежит `build.gradle`.
+
+```bat
+
+gradlew.bat exerciseTest --tests "ru.interview.loom.lessons.lesson00.*"
+```
+
+В IntelliJ IDEA откройте нужный класс теста и нажмите зелёную кнопку рядом с названием класса.
+
+<a id="l0-zadanie-1"></a>
+
+### Задание 1. Счётчик посылок
+
+Раздел урока: [Проблема: два потока меняют одни данные](#l0-problema), [Зачем unlock стоит в finally](#l0-finally).
+
+На складе четыре работника одновременно считают обработанные посылки. Общий счётчик лежит в одном объекте класса `ParcelCounter`. Каждый работник вызывает `add(1)` сто тысяч раз. Без защиты итог будет меньше 400000.
+
+Класс [`ParcelCounter`](../src/main/java/ru/interview/loom/lessons/lesson00/ParcelCounter.java).
+
+- Метод `add(int parcels)` добавляет число посылок к счётчику.
+- Если `parcels` меньше нуля, метод бросает `IllegalArgumentException` и не меняет счётчик.
+- Метод `value()` возвращает текущее значение счётчика.
+
+Что должен уметь ваш код.
+
+- Четыре потока могут вызывать `add` одновременно, и итог всё равно равен 400000.
+- После `add(-1)` следующий вызов `add` из другого потока не зависает. Значит, `lock` освобождается и тогда, когда метод бросил исключение.
+
+Тест: `Lesson00CounterExerciseTest`.
+
+Подсказка: разделы «Проблема: два потока меняют одни данные» и «Зачем unlock стоит в finally».
+
+<a id="l0-zadanie-2"></a>
+
+### Задание 2. Прайс склада
+
+Раздел урока: [Шаг 3: повторный захват тем же потоком](#l0-shag-3).
+
+На складе лежит прайс. Поток кладовщика записывает цену артикула методом `put`. Поток кассы спрашивает цену одного артикула методом `priceOf` или сумму по списку артикулов методом `sum`. Метод `sum` для каждого артикула вызывает `priceOf`.
+
+Класс [`PriceList`](../src/main/java/ru/interview/loom/lessons/lesson00/PriceList.java).
+
+- Метод `put(String sku, int price)` записывает цену артикула. Параметр `sku` — артикул, например `"box-1"`.
+- Метод `priceOf(String sku)` возвращает цену артикула.
+- Метод `sum(List<String> skus)` складывает цены всех артикулов из списка. Для каждого артикула метод вызывает `priceOf`.
+
+Что должен уметь ваш код.
+
+- Несколько потоков могут одновременно вызывать `put`, и ни одна цена не теряется.
+- Метод `sum` вызывает `priceOf`, пока ещё держит тот же `lock`. Поток не должен блокировать сам себя.
+
+Тест: `Lesson00PriceListExerciseTest`.
+
+Подсказка: раздел «Шаг 3: повторный захват тем же потоком».
+
+<a id="l0-zadanie-3"></a>
+
+### Задание 3. Единственный принтер чеков
+
+Раздел урока: [tryLock и lockInterruptibly](#l0-trylock).
+
+На кассе один принтер чеков. Печать одного чека длится 200 миллисекунд. Пока принтер печатает, второй кассир не должен стоять и ждать: его вызов сразу возвращает `false`, и кассир идёт без чека.
+
+Класс [`ReceiptPrinter`](../src/main/java/ru/interview/loom/lessons/lesson00/ReceiptPrinter.java).
+
+- Метод `print(String receipt)` печатает чек. Если принтер свободен, метод печатает 200 миллисекунд, запоминает текст чека и возвращает `true`. Если принтер занят, метод сразу возвращает `false` и не ждёт.
+- Метод `lastPrinted()` возвращает текст последнего напечатанного чека. Если ни один чек ещё не напечатан, метод возвращает `null`.
+
+Что должен уметь ваш код.
+
+- Пока один поток печатает, второй вызов `print` возвращает `false` быстрее, чем за 200 миллисекунд.
+- Когда принтер свободен, `print` возвращает `true`, и `lastPrinted` отдаёт текст этого чека.
+
+Тест: `Lesson00PrinterExerciseTest`.
+
+Подсказка: раздел «tryLock и lockInterruptibly». Метод `lock()` здесь не подходит: он будет ждать, пока первый поток не закончит печать.
+
+<a id="l0-zadanie-4"></a>
+
+### Задание 4. Тарифы доставки
+
+Раздел урока: [Ошибка с tryLock при однократной загрузке тарифов](#l0-tariff-trylock).
+
+Сервис доставки отдаёт цену по плану, например `"standard"`. Цены лежат во внешнем сервисе тарифов. Запрос `RateClient.fetchRates()` длится около 300 миллисекунд. Пятьдесят потоков вызывают `rate` одновременно. Тарифы нужно запросить один раз. Следующие вызовы берут цену из уже загруженной карты и в сеть не ходят.
+
+Интерфейс [`RateClient`](../src/main/java/ru/interview/loom/lessons/lesson00/RateClient.java) уже готов, его пишет тест. Класс решения — [`DeliveryRates`](../src/main/java/ru/interview/loom/lessons/lesson00/DeliveryRates.java). Конструктор уже принимает `RateClient`. Нужно дописать метод `rate`.
+
+- Метод `rate(String plan)` возвращает цену плана.
+- Если загрузка тарифов ещё идёт, поток ждёт её конца и не ходит в сеть второй раз.
+- Если заказ отменили, ожидание должно оборваться: метод бросает `InterruptedException`, а не ждёт, пока другой поток закончит загрузку.
+- После первой загрузки следующие вызовы не ждут сеть.
+
+Что должен уметь ваш код.
+
+- Пятьдесят потоков получают цену, `fetchRates` вызывается один раз.
+- Поток, который ждёт загрузку, после `interrupt()` выходит меньше чем за одну секунду.
+- Второй вызов `rate` после уже загруженной карты не повторяет задержку сети.
+
+Тест: `Lesson00RatesExerciseTest`.
+
+Подсказка: раздел «Ошибка с tryLock при однократной загрузке тарифов». Метод `tryLock` с короткой паузой здесь ломает ожидание. Метод `lock()` не выйдет по `interrupt()`, пока другой поток держит `lock`.
+
+<a id="l0-zadanie-5"></a>
+
+### Задание 5. Очередь заказов на упаковку
+
+Раздел урока: [Condition: await и signal](#l0-condition).
+
+Между оформлением заказа и упаковкой стоит очередь. В очереди помещаются два заказа. Поток, который кладёт заказ, ждёт, если очередь заполнена. Поток, который забирает заказ, ждёт, если очередь пуста.
+
+Класс [`OrderBuffer`](../src/main/java/ru/interview/loom/lessons/lesson00/OrderBuffer.java). Конструктор уже принимает `capacity`. Классов упаковщика и оформления заказа в задании нет: тест сам запускает потоки и вызывает ваши методы.
+
+- Метод `put(String orderId)` кладёт заказ в очередь. Если очередь заполнена, метод ждёт, пока другой поток заберёт заказ.
+- Метод `take()` забирает самый давний заказ. Если очередь пуста, метод ждёт, пока другой поток положит заказ.
+- Метод `size()` возвращает, сколько заказов сейчас лежит в очереди.
+
+Что должен уметь ваш код.
+
+- Вызов `take` на пустой очереди не возвращается, пока другой поток не вызовет `put`.
+- Вызов `put` на заполненной очереди не возвращается, пока другой поток не вызовет `take`.
+- Поток, который ждёт в `take`, после `interrupt()` выходит с `InterruptedException` и не оставляет очередь занятой.
+- Два потока забирают заказы, пять потоков кладут заказы `order-1` … `order-5`. В итоге забраны все пять номеров, очередь пуста.
+
+Тест: `Lesson00BufferExerciseTest`.
+
+Подсказка: раздел «Condition: await и signal». Одному `lock` нужны два объекта **Condition**: один для ожидания заказа, другой для ожидания места. Поток попадает в очередь **Condition** только через `await` у этого объекта.
+
+---
+
