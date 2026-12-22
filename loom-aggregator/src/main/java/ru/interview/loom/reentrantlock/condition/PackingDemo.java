@@ -33,13 +33,15 @@ public class PackingDemo {
          */
         CountDownLatch packed = new CountDownLatch(ORDERS);
 
-        /**
-         * Создаём потоки с задачей Packer.
-         * Имя потока — имя класса задачи плюс номер.
-         */
+        /** Создаём потоки с задачей Packer, которые будут забирать заказы из очереди. */
         List<Thread> packers = new ArrayList<>();
+
+
         for (int number = 1; number <= PACKERS; number++) {
-            Thread packer = Thread.ofVirtual().name("Packer-" + number).start(new Packer(table, packed));
+
+            Thread packer = Thread.ofVirtual()
+                    .name("Packer-" + number)
+                    .start(new Packer(table, packed));
             packers.add(packer);
 
             /**
@@ -52,6 +54,7 @@ public class PackingDemo {
                 Thread.onSpinWait();
             }
         }
+
         PackingLog.log("в очереди orderWaitQueue спят потоков: " + table.packersWaiting());
 
         /**
