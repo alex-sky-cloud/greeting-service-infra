@@ -12,6 +12,10 @@
 4. [ScopedValue: контекст запроса](docs/virtual-threads-course/04-scoped-values.md)
 5. [Структурная конкурентность](docs/virtual-threads-course/05-structured-concurrency.md)
 
+## Лаборатория pinning на Spring Boot
+
+Модуль `pinning-lab`: сервис отчётов со сторонней библиотекой PDF, в которой есть C-код. Запуск с JFR — `./gradlew :pinning-lab:bootRun -Pjfr`. Задачи — [03-locks-pinning-additional-tasks.md](docs/virtual-threads-course/03-locks-pinning-additional-tasks.md).
+
 ## Запуск тестов
 
 Пока задачи не решены, проект компилируется, а 17 тестов падают с сообщением `Задача NN.M не решена`.

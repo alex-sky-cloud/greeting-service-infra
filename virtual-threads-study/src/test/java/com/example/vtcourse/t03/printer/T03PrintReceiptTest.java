@@ -1,4 +1,7 @@
-package com.example.vtcourse.t03;
+package com.example.vtcourse.t03.printer;
+
+import com.example.vtcourse.t03.printer.domain.ReceiptPrinter;
+import com.example.vtcourse.t03.printer.service.T03PrinterTasks;
 
 import com.example.vtcourse.common.Timed;
 import com.example.vtcourse.common.Timing;

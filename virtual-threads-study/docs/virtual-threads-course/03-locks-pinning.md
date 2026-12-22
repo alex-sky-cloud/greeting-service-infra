@@ -2,6 +2,16 @@
 
 > **Статус:** теория · **Дальше:** интервью в чате, затем [практика](03-locks-pinning-tasks.md)
 
+Команды `java`, `jfr` и `jcmd` в этой теме запускайте JDK 27. Голый `java` в терминале IntelliJ берёт PATH, а там стоит JDK 17 (`C:\jdk-17\bin\java.exe`). Пишите полный путь:
+
+`"C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\java"`
+`"C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr"`
+`"C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jcmd"`
+
+В `cmd.exe` в папку заходите так: `cd /d D:\...`. Без `/d` приглашение останется `C:\Users\sky>`, и JVM не найдёт файл `.java`. Аргументы `-D...` и `-XX:StartFlightRecording` берите в кавычки.
+
+Для дампа во втором терминале запускайте `PinningInspect.java` из каталога `t03/demos/diagnostics`. Программа спросит `pid` или примет его аргументом: `PinningInspect.java 17908`.
+
 Тема 02 показала выигрыш виртуальных потоков: пока поток ждёт, он делает **unmount**, и **carrier** берёт другую работу. Эта тема разбирает случай, когда ожидание идёт внутри блокировки. Раньше такой поток **carrier** не отпускал. С JDK 24 `synchronized` это больше не делает. Остались редкие случаи **pinning**, и тема показывает, чем они отличаются и как их найти.
 
 ---
@@ -10,6 +20,7 @@
 
 - [1. synchronized освобождает carrier](#1-synchronized-освобождает-carrier)
 - [2. В каких случаях ещё возможен pinning](#2-в-каких-случаях-ещё-возможен-pinning)
+  - [Почему первый оператор плюс закрепляет carrier](#почему-первый-оператор-плюс-закрепляет-carrier)
 - [3. synchronized или ReentrantLock](#3-synchronized-или-reentrantlock)
 - [4. Как найти закрепление](#4-как-найти-закрепление)
 - [Вопросы для интервью](#вопросы-для-интервью)
@@ -34,7 +45,7 @@
 
 Если закрепить все **carrier**, остальные виртуальные потоки стоят в очереди планировщика. Поэтому до JDK 24 `synchronized` в коде с виртуальными потоками часто меняли на `ReentrantLock`.
 
-С JDK 24 монитором владеет сам виртуальный поток, а не **carrier**. Поэтому при `sleep`, I/O и `wait()` внутри `synchronized` поток делает **unmount**. **carrier** берёт другую работу. Когда ожидание кончилось, тот же виртуальный поток садится на любой свободный **carrier** и по-прежнему владеет монитором. Ожидание чужого монитора ведёт себя так же.
+С JDK 24 монитором владеет сам виртуальный поток, а не **carrier**. Поэтому при `sleep`, вводе-выводе и `wait()` внутри `synchronized` поток делает **unmount**. **carrier** берёт другую работу. Когда ожидание кончилось, тот же виртуальный поток садится на любой свободный **carrier** и по-прежнему владеет монитором. Ожидание чужого монитора ведёт себя так же.
 
 Аналогия. 
 - Заказ (`виртуальный поток`) ждёт у шлагбаума (`монитор` объекта) склада, пока проедет другой заказ (`задача виртуального потока`, который уже захватил `монитор`). 
@@ -60,23 +71,24 @@
 - Если два платежа `по одному счёту` пройдут **одновременно**, оба увидят старый баланс и спишут больше, чем есть на счёте. 
   - Поэтому обработка платежа — помещается в `critical section`, для обрабатываемого **счета клиента**, чтобы избежать подобных ситуаций.
 
-Запуск на JDK 27.0.1.1 с одним **carrier** (`-Djdk.virtualThreadScheduler.parallelism=1`), код — `src/main/java/com/example/vtcourse/t03/AccountMonitorDemo.java`:
+Где запускаются виртуальные потоки. Метод `runPayments` отдаёт каждый платёж отдельному виртуальному потоку:
 
 ```java
-static class Account {
-
-    final String iban;
-
-    long balance;
-
-    Account(String iban, long balance) {
-        this.iban = iban;
-        this.balance = balance;
+// каждый платёж выполняет свой виртуальный поток
+try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    for (Account account : targets) {
+        executor.submit(() -> {
+            pay(account, PAYMENT_AMOUNT);
+            return null;
+        });
     }
 }
+```
 
+Где виртуальный поток ждёт внутри монитора. Метод `pay` держит монитор счёта, пока запись в базу длится 100 мс:
+
+```java
 static void pay(Account account, long amount) throws InterruptedException {
-    
     // монитор этого счёта: другой платёж по этому же счёту ждёт здесь
     synchronized (account) {
         if (account.balance < amount) {
@@ -90,6 +102,18 @@ static void pay(Account account, long amount) throws InterruptedException {
     }
 }
 ```
+
+Весь класс, включая запись **JFR** (`Java Flight Recorder`) и подсчёт событий `jdk.VirtualThreadPinned`, лежит в файле [`AccountMonitorDemo.java`](../../src/main/java/com/example/vtcourse/t03/demos/accountmonitor/AccountMonitorDemo.java).
+
+Запуск JDK 27 с одним **carrier**. Сборка Gradle не нужна: `java` сам компилирует файл.
+
+```bash
+
+cd /d D:\Project_infra\greeting-service-infra\virtual-threads-study\src\main\java\com\example\vtcourse\t03\demos\accountmonitor
+"C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\java" "-Djdk.virtualThreadScheduler.parallelism=1" AccountMonitorDemo.java
+```
+
+Флаг `-Djdk.virtualThreadScheduler.parallelism=1` оставляет один **carrier**. Запись **JFR** (`Java Flight Recorder`) программа включает сама, через класс `jdk.jfr.Recording`, поэтому флаг `-XX:StartFlightRecording` не нужен. Строки для JDK 21 ниже сняты тем же файлом на JDK 21, для сравнения.
 
 ```text
 JDK 27:  100 платежей по 100 разным счетам: 120 ms
@@ -142,7 +166,7 @@ JDK 21:  100 платежей по 100 разным счетам: 11027 ms
   - **Поток B** проводит платёж со счёта 2, поэтому берёт `монитор` счёта 2. `Монитор` счёта 1 ему не нужен.
 4. Когда запись в базу закончилась, планировщик делает **mount** потока A на свободный **carrier**. `Поток A` списывает сумму и при выходе из блока отпускает `монитор` счёта 1.
 
-JEP 491 описывает цель изменения:
+JEP 491 (JDK Enhancement Proposal 491) описывает цель изменения:
 
 - Источник: https://openjdk.org/jeps/491
 
@@ -152,7 +176,7 @@ RU:
 
 > Улучшить масштабируемость Java-кода, использующего synchronized-методы и блоки: виртуальные потоки, заблокированные в таких конструкциях, освобождают свои платформенные потоки для других виртуальных потоков. Это устранит почти все случаи закрепления виртуальных потоков на платформенных, которое сильно ограничивает число виртуальных потоков, доступных для обработки нагрузки приложения.
 
-JEP 491 отдельно говорит про `Object.wait()`:
+JEP 491 (JDK Enhancement Proposal 491) отдельно говорит про `Object.wait()`:
 
 - Источник: https://openjdk.org/jeps/491
 
@@ -176,136 +200,495 @@ RU:
 
 Скопировать можно только кадры Java-методов. Если на **call stack** лежит **native frame**, копия в **Java heap** невозможна. Тогда виртуальный поток остаётся на **потоке-носителе**. Это оставшийся **pinning**.
 
-**native frame** разработчик руками на стек не кладёт. Кадр появляется сам, когда код вызывает метод с модификатором `native` (через JNI) или внешнюю функцию через Foreign Function & Memory API, либо когда внутри работает сама JVM, например инициализация класса. JNI — способ вызвать из Java код на C или C++. Foreign Function & Memory API — способ JDK вызвать функцию из `.dll` или `.so` без ручного JNI.
+**native frame** — кадр вызова функции на C или C++. JVM не знает, как устроен такой кадр, поэтому не может скопировать его в **Java heap** и потом восстановить.
 
-Логика программы от **pinning** не ломается. Ломается масштаб: закреплённый **carrier** не берёт другие виртуальные потоки. Планировщик взамен новый **carrier** не добавляет. Если закреплены все **carrier**, очередь виртуальных потоков стоит.
+![Call stack из Java-кадров и call stack с native frame](images/03-native-frame-3d.png)
+
+1. Слева все кадры — Java-методы. JVM копирует весь **call stack** в **Java heap** и делает **unmount**, после чего **поток-носитель** свободен.
+2. Справа метод `stamp` вызвал C-код, и на вершине стека лежит **native frame**. JVM не может скопировать этот кадр, поэтому виртуальный поток остаётся на `worker-1`.
+3. **pinning** длится только пока native-метод не вернул управление. Потом JVM снимает **native frame** со стека, и **unmount** снова возможен.
+
+Что происходит, если `native` вызывает не ваш код, а библиотека, и как это проверить через **JFR** (`Java Flight Recorder`), — в [03-locks-pinning-additional.md](03-locks-pinning-additional.md).
+
+**native frame** разработчик руками на стек не кладёт. Кадр появляется сам, когда код вызывает метод с модификатором `native` через Java Native Interface или внешнюю функцию через Foreign Function and Memory API, либо когда внутри работает сама JVM, например инициализация класса. Java Native Interface — способ вызвать из Java код на C или C++. Foreign Function and Memory API — способ JDK вызвать функцию из `.dll` или `.so` без ручного вызова через Java Native Interface.
+
+Логика программы от **pinning** не ломается. Ломается масштаб: закреплённый **carrier** не берёт другие виртуальные потоки. Если закреплены все **carrier**, очередь виртуальных потоков стоит.
+
+Когда виртуальный поток ждёт, его **carrier** может повести себя одним из трёх способов. Какой из них сработает, зависит от того, где именно поток ждёт.
+
+### Способ 1. Виртуальный поток освобождает carrier
+
+Так происходит, когда виртуальный поток ждёт в Java-коде. Например, он вызывает `Thread.sleep`, читает ответ из сокета или ждёт ответа базы данных через JDBC (Java Database Connectivity).
+
+В этот момент JVM копирует **call stack** виртуального потока в объект **StackChunk**. Этот объект лежит в **Java heap**. После копирования виртуальный поток отпускает **carrier**, то есть делает **unmount**.
+
+Освободившийся **carrier** сразу берёт из очереди другой виртуальный поток. Поэтому планировщику не нужен запасной **carrier**: свободный носитель уже есть.
+
+### Способ 2. JDK просит у планировщика запасной carrier
+
+Так происходит, когда метод JDK надолго занимает поток операционной системы. В `@Service` Spring Boot эти методы почти никогда не вызывают сами. Их вызывает драйвер, клиент HTTP (Hypertext Transfer Protocol) или другая библиотека, пока сервис ждёт снаружи.
+
+Виртуальный поток в таком методе **carrier** не отпускает. Однако перед долгим ожиданием метод JDK сам вызывает внутренний метод `Blocker.begin()`. Этот вызов сообщает `ForkJoinPool` планировщика, что поток операционной системы сейчас будет занят.
+
+Тогда `ForkJoinPool` вызывает `tryCompensate` и запускает запасной **carrier**. Запасной носитель берёт другие виртуальные потоки, пока первый занят. Число носителей при этом не превысит `jdk.virtualThreadScheduler.maxPoolSize`, по умолчанию 256.
+
+Ваш собственный код вызвать `Blocker.begin()` не может, потому что это внутренний класс JDK.
+
+Ниже — ситуации из кода Spring Boot, в которых JDK 27 вызывает `Blocker.begin()`. 
+
+В каждой из них планировщик **добавляет запасной carrier**, если число носителей ещё не достигло 256. 
+ - Виртуальный поток при этом **carrier** не отпускает: занятый носитель ждёт, а новую работу берёт уже запасной.
+
+- Сервис ходит во внешнюю систему по имени хоста: 
+   - `RestTemplate`, `WebClient`, `Feign`, строка JDBC (Java Database Connectivity) вида `jdbc:postgresql://db.company.local/...`, Redis, Kafka или 
+   - отправка письма на сервер SMTP (Simple Mail Transfer Protocol). 
+   - Пока операционная система ищет IP-адрес по имени, JDK вызывает `InetAddress.getByName`, `InetAddress.getAllByName` или `getHostName`. 
+     - Это самый частый случай способа 2.
+     
+- Сервис запускает внешнюю программу и ждёт, пока она закончит. 
+   - Например, конвертер печатает PDF (Portable Document Format) или `ffmpeg` обрабатывает видео. 
+   - JDK вызывает `Process.waitFor()`.
+
+- Сервис читает вывод этой программы или передаёт ей данные на вход. 
+  - JDK вызывает `process.getInputStream().read(...)` или `process.getOutputStream().write(...)`.
+  
+- Два экземпляра сервиса не должны одновременно писать в один файл. 
+  - Один экземпляр ждёт, пока другой отпустит файл. 
+  - JDK вызывает `FileChannel.lock(...)`.
+
+- Сервис записал файл и должен убедиться, что данные уже на диске, прежде чем ответить клиенту. 
+  - JDK вызывает `FileChannel.force(...)`, `FileDescriptor.sync()` или `MappedByteBuffer.force()`. 
+  - То же самое, если файл открыт так, что каждая запись сразу ждёт диск: `RandomAccessFile` в режиме `"rws"` или `"rwd"`, либо канал с `StandardOpenOption.SYNC`, `DSYNC` или `ExtendedOpenOption.DIRECT`.
+  
+- Приложение ждёт ввод с консоли.
+  - В веб-сервисе Spring Boot этого нет. JDK вызывает `System.in.read(...)`.
+
+Если ситуации нет в этом списке, JDK `Blocker.begin()` не вызывает, и запасной **carrier** из-за неё не появляется.
+
+На Linux ожидание сети через `Selector.select()` в этот список не входит. Там виртуальный поток отпускает **carrier**, то есть работает способ 1. Способ 2 для `Selector.select()` есть только на Windows: операционная система не даёт снять виртуальный поток с носителя. Сервис, который разворачивают на Linux, этот случай не встречает.
+
+Источник: https://bugs.openjdk.org/browse/JDK-8389671
+
+**Цитата:**
+
+> On Linux and macOS, a blocking selection operation will release the carrier, it's just Windows where we have an OS limitation that doesn't allow this.
+
+**Перевод:**
+
+> На Linux и macOS блокирующая операция выбора отпустит носитель. Только на Windows есть ограничение операционной системы, которое этого не позволяет.
+
+### Способ 3. Виртуальный поток закреплён, и запасного carrier нет
+
+Так происходит при **pinning**. На **call stack** виртуального потока лежит **native frame** или кадр JVM. Например, поток вызвал C-функцию через Foreign Function and Memory API или ждёт внутри `static`-блока.
+
+JVM не может скопировать такой кадр в **StackChunk**. Поэтому **unmount** невозможен, и виртуальный поток остаётся на **carrier**, пока не выйдет из этого кадра.
+
+Запасной **carrier** при этом тоже не появляется. Его запускает только `Blocker.begin()`, а вызов C-функции через Foreign Function and Memory API и `static`-блок этот метод не вызывают. Поэтому их нет в списке способа 2. Для планировщика закреплённый **carrier** выглядит как носитель, который просто выполняет работу. Поэтому планировщик не расширяет `ForkJoinPool`, даже если до предела 256 ещё далеко. Как увидеть, что нового **carrier** нет, в **JFR** (`Java Flight Recorder`) по событию `jdk.ThreadStart` — [дополнение, раздел 4.5](03-locks-pinning-additional.md#45-почему-планировщик-не-добавляет-carrier-при-pinning-и-как-это-увидеть).
+
+### Отдельно: обычное чтение файла
+
+Обычные `FileInputStream.read` и `FileOutputStream.write` не входят в список способа 2 и не делают **unmount**, как в способе 1. Виртуальный поток в них ждёт системного вызова операционной системы, поэтому **carrier** не отпускает. `Blocker.begin()` эти методы тоже не вызывают: JDK 27 считает такое чтение коротким.
+
+Поэтому во время такого чтения **carrier** занят, а запасной носитель не появляется. Обычно это незаметно, потому что чтение с локального диска длится доли миллисекунды.
 
 **pinning** возможен в следующих случаях.
 
 1. Виртуальный поток вызывает `native`-метод или внешнюю функцию и внутри этого вызова блокируется.
 
-   Пример. Сервис ставит печать на PDF через библиотеку на C:
+   Пример. Сервис ставит штамп на документ PDF (Portable Document Format) через библиотеку на C. Библиотеку здесь имитирует настоящая C-функция сна: `Sleep` из `kernel32` на Windows или `usleep` на Linux. Java вызывает её через Foreign Function and Memory API, поэтому на **call stack** появляется настоящий **native frame**.
+
+   Где запускаются виртуальные потоки. Метод `main` запускает поток `stamp-1`, а через 100 мс поток `health-check`:
 
    ```java
-   class PdfStamp {
-       static {
-           System.loadLibrary("pdfstamp");
-       }
+   try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+       // виртуальный поток stamp-1 вызывает C-код библиотеки печати
+       executor.submit(() -> runNamed("stamp-1", () -> pdfStamp.stamp("invoice-1.pdf")));
 
-       native void stamp(byte[] pdf);
+       Thread.sleep(HEALTH_CHECK_DELAY_MILLIS);
+
+       // виртуальный поток health-check показывает, свободен ли carrier
+       executor.submit(() -> runNamed("health-check", () -> log("health-check ответил")));
    }
-
-   pdfStamp.stamp(document);
    ```
 
-   Вызов `stamp` — это не Java-байткод. JVM кладёт на **call stack** **native frame**. Пока библиотека ждёт файл или сеть, виртуальный поток нельзя отмонтировать, и **поток-носитель** простаивает.
+   Где появляется **native frame**. Метод `stamp` вызывает `sleepInC`, а `sleepInC` вызывает C-функцию сна через Foreign Function and Memory API:
 
-Случаи 2–4 ниже проверены запуском на JDK 27.0.1.1. В каждом опыте, кроме бизнес-потоков `checkout`, есть виртуальный поток `health-check`. Он стартует через 100 мс и только печатает строку. Если `health-check` отвечает сразу, **carrier** свободен. Если `health-check` ждёт, **carrier** закреплён.
+   ```java
+   // имитация C-библиотеки печати PDF: штамп ставится 300 мс внутри C-кода
+   static class PdfStamp {
+
+       void stamp(String document) {
+           log("ставлю штамп на " + document + " в C-коде");
+
+           sleepInC(STAMP_MILLIS);
+
+           log("штамп на " + document + " поставлен");
+       }
+   }
+   ```
+
+   Поиск C-функции `Sleep` или `usleep` и весь класс лежат в файле [`NativeStampPinningDemo.java`](../../src/main/java/com/example/vtcourse/t03/demos/nativestamp/NativeStampPinningDemo.java).
+
+   Запуск JDK 27 с одним **carrier** и записью **JFR** (`Java Flight Recorder`). `parallelism=1` задаёт цель: один носитель. Потолок `maxPoolSize` не трогаем, он остаётся 256. Если планировщик захочет добавить запасной **carrier**, ему есть куда расти. Флаг `--enable-native-access=ALL-UNNAMED` разрешает вызов C-кода без предупреждения.
+
+   ```bash
+
+   cd /d D:\Project_infra\greeting-service-infra\virtual-threads-study\src\main\java\com\example\vtcourse\t03\demos\nativestamp
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\java" --enable-native-access=ALL-UNNAMED "-Djdk.virtualThreadScheduler.parallelism=1" "-XX:StartFlightRecording:filename=c1.jfr,jdk.VirtualThreadPinned#threshold=10ms" NativeStampPinningDemo.java
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.VirtualThreadPinned c1.jfr
+   ```
+
+   ```text
+   440 ms, stamp-1: ставлю штамп на invoice-1.pdf в C-коде
+   752 ms, stamp-1: штамп на invoice-1.pdf поставлен
+   752 ms, health-check: health-check ответил
+   ```
+
+   Вторая команда ничего не печатает: событий `jdk.VirtualThreadPinned` нет.
+
+   - Вызов `sleepInC` — это не Java-байткод. JVM кладёт на **call stack** потока `stamp-1` **native frame**. Пока C-функция спит, виртуальный поток нельзя отмонтировать, и единственный **carrier** простаивает.
+   - `health-check` стартовал через 100 мс после штампа, но ответил только на `752 мс`, когда C-функция вернула управление.
+   - Событие `jdk.VirtualThreadPinned` JVM пишет, только когда виртуальный поток пытается сделать **park**. Здесь C-код ждёт сам и Java-код не выполняет, поэтому событие не появляется, хотя **carrier** занят все 300 мс.
+   - Второй **carrier** не появляется, хотя `maxPoolSize` равен 256. Это способ 3: C-функция не вызывает `Blocker.begin()`, поэтому планировщик замену не запускает.
+
+Случаи 1–4 ниже проверены запуском на JDK 27.0.1.1. В каждом опыте, кроме бизнес-потоков `checkout`, есть виртуальный поток `health-check`. Он стартует через 100 мс и только печатает строку. Если `health-check` отвечает сразу, **carrier** свободен. Если `health-check` ждёт, **carrier** закреплён.
 
 2. Виртуальный поток блокируется внутри инициализатора класса, то есть в блоке `static { … }`.
 
-   Пример. Сервис оформления заказов при первом обращении к классу `Tariffs` качает тарифы по сети. Сеть здесь имитирует `sleep(300)`. Код — `src/main/java/com/example/vtcourse/t03/TariffInitPinningDemo.java`:
+   Пример. Сервис оформления заказов при первом обращении к классу `Tariffs` качает тарифы по сети. Сеть здесь имитирует `sleep(300)`.
+
+   Где запускаются виртуальные потоки. Метод `main` запускает поток `checkout-1`, а через 100 мс поток `health-check`:
+
+   ```java
+   try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+       // виртуальный поток checkout-1 оформляет заказ
+       executor.submit(() -> runNamed("checkout-1", TariffInitPinningDemo::checkout));
+
+       Thread.sleep(HEALTH_CHECK_DELAY_MILLIS);
+
+       // виртуальный поток health-check показывает, свободен ли carrier
+       executor.submit(() -> runNamed("health-check", TariffInitPinningDemo::healthCheck));
+   }
+   ```
+
+   Где виртуальный поток ждёт внутри `static`-блока. Метод `checkout` впервые читает `Tariffs.RATES`, и JVM выполняет `static`-блок класса `Tariffs` в потоке `checkout-1`:
 
    ```java
    static class Tariffs {
+
        static final Map<String, Integer> RATES;
 
        static {
+           log("static-блок Tariffs: качаю тарифы по сети");
+
            // загрузка тарифов по сети
-           sleep(300);
+           sleep(TARIFF_DOWNLOAD_MILLIS);
 
            RATES = Map.of("standard", 100);
+
+           log("static-блок Tariffs: тарифы загружены");
        }
    }
 
    static void checkout() {
+       // первое обращение к Tariffs: JVM запускает static-блок в этом виртуальном потоке
        int rate = Tariffs.RATES.get("standard");
+
+       log("тариф получен: " + rate);
    }
    ```
 
-   Запуск с одним **carrier** (`parallelism=1`, `maxPoolSize=1`):
+   Весь класс лежит в файле [`TariffInitPinningDemo.java`](../../src/main/java/com/example/vtcourse/t03/demos/tariffinit/TariffInitPinningDemo.java).
 
-   ```text
-   245 ms, checkout-1: static-блок Tariffs: качаю тарифы по сети
-   547 ms, checkout-1: static-блок Tariffs: тарифы загружены
-   551 ms, health-check: health-check ответил
-   pinned checkout-1, 298 ms, VM call to Tariffs.<clinit> on stack
+   Запуск JDK 27 с одним **carrier** и записью **JFR** (`Java Flight Recorder`). Метод `Executors.newVirtualThreadPerTaskExecutor()` есть с Java 21, поэтому голый `java` из PATH (JDK 17) этот файл не скомпилирует.
+
+   ```bash
+
+   cd /d D:\Project_infra\greeting-service-infra\virtual-threads-study\src\main\java\com\example\vtcourse\t03\demos\tariffinit
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\java" "-Djdk.virtualThreadScheduler.parallelism=1" "-XX:StartFlightRecording:filename=c2.jfr,jdk.VirtualThreadPinned#threshold=10ms" TariffInitPinningDemo.java
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.VirtualThreadPinned c2.jfr
    ```
 
-   - JVM выполняет `static`-блок как часть своей работы, в методе `<clinit>`. Поэтому на **call stack** `виртуального потока` `checkout-1` лежит кадр JVM.
-   - Пока `checkout-1` ждёт сеть внутри `static`-блока, JVM не может сделать `unmount`. `checkout-1` держит единственный **carrier** `298 мс`.
-   - `health-check` стартовал, пока `static`-блок ещё спал, но ответил только на `551 мс`, после конца `static`-блока.
+   ```text
+   8 ms, checkout-1: static-блок Tariffs: качаю тарифы по сети
+   312 ms, checkout-1: static-блок Tariffs: тарифы загружены
+   312 ms, checkout-1: тариф получен: 100
+   313 ms, health-check: health-check ответил
+
+   jdk.VirtualThreadPinned {
+     duration = 300 ms
+     blockingOperation = "LockSupport.park"
+     pinnedReason = "VM call to com.example.vtcourse.t03.demos.tariffinit.TariffInitPinningDemo$Tariffs.<clinit> on stack"
+     carrierThread = "ForkJoinPool-1-worker-1"
+   }
+   ```
+
+   - JVM выполняет `static`-блок как часть своей работы, в методе `<clinit>`. Поэтому на **call stack** виртуального потока `checkout-1` лежит кадр JVM.
+   - Пока `checkout-1` ждёт сеть внутри `static`-блока, JVM не может сделать `unmount`. `checkout-1` держит единственный **carrier** `300 мс`.
+   - `health-check` стартовал на `100 мс`, пока `static`-блок ещё спал. Однако `health-check` ответил только на `313 мс`, после конца `static`-блока.
 
 3. Виртуальный поток ждёт, пока другой `виртуальный поток` закончит инициализацию того же класса.
 
-   Пример. Три запроса `checkout` почти одновременно впервые обращаются к `Tariffs`. `static`-блок выполняет только один `виртуальный поток`. Два других ждут, пока инициализация закончится.
+  
+ **Пример**. 
+ 
+Три запроса `checkout` почти одновременно впервые обращаются к `Tariffs`. 
+ - `static`-блок выполняет только один `виртуальный поток`. 
+ - Два других ждут, пока инициализация закончится.
 
    Здесь важно, как код обращается к классу. В JDK 26 это ожидание переделали: если код читает поле `Tariffs.RATES`, вызывает `static`-метод или делает `new`, ждущий `виртуальный поток` делает `unmount`. Если код инициализирует класс через `Class.forName`, ждущий `виртуальный поток` по-прежнему закрепляет **carrier**.
 
-   `Class.forName` в бизнес-коде встречается, когда имя класса берут из конфигурации: старая загрузка JDBC-драйвера `Class.forName("org.postgresql.Driver")` или плагин, имя которого записано в `application.yml`.
+   `Class.forName` в бизнес-коде встречается, когда имя класса берут из конфигурации: старая загрузка драйвера JDBC (Java Database Connectivity) `Class.forName("org.postgresql.Driver")` или плагин, имя которого записано в `application.yml`.
+
+   Где запускаются виртуальные потоки. Метод `main` запускает три потока `checkout`, а через 100 мс поток `health-check`:
 
    ```java
-   // вариант 1: обычное чтение поля
-   int rate = Tariffs.RATES.get("standard");
+   try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+       // три виртуальных потока checkout почти одновременно впервые обращаются к Tariffs
+       for (int index = 1; index <= CHECKOUT_REQUESTS; index++) {
+           String name = "checkout-" + index;
 
-   // вариант 2: класс по имени из конфигурации
-   Class.forName("com.example.Tariffs");
+           executor.submit(() -> runNamed(name, () -> {
+               try {
+                   checkout();
+               } catch (ClassNotFoundException e) {
+                   throw new IllegalStateException(e);
+               }
+           }));
+       }
+
+       Thread.sleep(HEALTH_CHECK_DELAY_MILLIS);
+
+       // виртуальный поток health-check показывает, свободен ли второй carrier
+       executor.submit(() -> runNamed("health-check", TariffWaitPinningDemo::healthCheck));
+   }
    ```
 
-   Запуск с двумя **carrier** (`parallelism=2`, `maxPoolSize=2`). Первый **carrier** занят `виртуальным потоком`, который выполняет `static`-блок, как в случае 2. По второму **carrier** видно, держат ли его ждущие `виртуальные потоки`:
+   Где виден выбор между двумя вариантами. Класс `Tariffs` тот же, что в случае 2: `static`-блок качает тарифы 300 мс. Метод `checkout` обращается к `Tariffs` одним из двух способов:
+
+   ```java
+   static void checkout() throws ClassNotFoundException {
+       if (byName) {
+           // вариант 2: класс по имени из конфигурации
+           Class.forName(Tariffs.class.getName());
+       } else {
+           // вариант 1: обычное чтение поля
+           int rate = Tariffs.RATES.get("standard");
+       }
+
+       log("тарифы готовы");
+   }
+   ```
+
+   Весь класс лежит в файле [`TariffWaitPinningDemo.java`](../../src/main/java/com/example/vtcourse/t03/demos/tariffwait/TariffWaitPinningDemo.java).
+
+   Аргумент `forName` в командной строке включает вариант 2: метод `main` ставит `byName = true`.
+
+   Запуск с двумя **carrier**. Первый **carrier** занят виртуальным потоком, который выполняет `static`-блок, как в случае 2. По второму **carrier** видно, держат ли его ждущие виртуальные потоки.
+
+   Вариант 1, обычное чтение поля:
+
+   ```bash
+
+   cd /d D:\Project_infra\greeting-service-infra\virtual-threads-study\src\main\java\com\example\vtcourse\t03\demos\tariffwait
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\java" "-Djdk.virtualThreadScheduler.parallelism=2" "-XX:StartFlightRecording:filename=c3.jfr,jdk.VirtualThreadPinned#threshold=10ms" TariffWaitPinningDemo.java
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.VirtualThreadPinned c3.jfr
+   ```
 
    ```text
-   вариант 1, Tariffs.RATES:
-   367 ms, health-check: health-check ответил
-   571 ms, checkout-2: static-блок Tariffs: тарифы загружены
+   46 ms, checkout-1: static-блок Tariffs: качаю тарифы по сети
+   132 ms, health-check: health-check ответил
+   384 ms, checkout-1: static-блок Tariffs: тарифы загружены
+   385 ms, checkout-2: тарифы готовы
+   385 ms, checkout-3: тарифы готовы
+   386 ms, checkout-1: тарифы готовы
 
-   вариант 2, Class.forName:
-   556 ms, checkout-2: static-блок Tariffs: тарифы загружены
-   558 ms, health-check: health-check ответил
-   pinned checkout-1, 300 ms, Waited for initialization of Tariffs by another thread
+   jdk.VirtualThreadPinned {
+     duration = 307 ms
+     blockingOperation = "LockSupport.park"
+     pinnedReason = "VM call to com.example.vtcourse.t03.demos.tariffwait.TariffWaitPinningDemo$Tariffs.<clinit> on stack"
+     carrierThread = "ForkJoinPool-1-worker-1" (javaThreadId = 40)
+     eventThread = "checkout-1" (javaThreadId = 39, virtual)
+     ...
+   }
    ```
 
-   - В варианте 1 `health-check` ответил на `367 мс`, ещё до конца `static`-блока. Ждущие `виртуальные потоки` сделали `unmount` и не заняли второй **carrier**.
-   - В варианте 2 `health-check` ответил только на `558 мс`. Ждущий `виртуальный поток` `checkout-1` держал второй **carrier** `300 мс`.
+   Вариант 2, `Class.forName`. Команда та же, в конце добавлен аргумент `forName`:
+
+   ```bash
+
+   cd /d D:\Project_infra\greeting-service-infra\virtual-threads-study\src\main\java\com\example\vtcourse\t03\demos\tariffwait
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\java" "-Djdk.virtualThreadScheduler.parallelism=2" "-XX:StartFlightRecording:filename=c3-forname.jfr,jdk.VirtualThreadPinned#threshold=10ms" TariffWaitPinningDemo.java forName
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.VirtualThreadPinned c3-forname.jfr
+   ```
+
+   ```text
+   14 ms, checkout-1: static-блок Tariffs: качаю тарифы по сети
+   318 ms, checkout-1: static-блок Tariffs: тарифы загружены
+   319 ms, checkout-2: тарифы готовы
+   319 ms, checkout-1: тарифы готовы
+   319 ms, checkout-3: тарифы готовы
+   320 ms, health-check: health-check ответил
+
+   jdk.VirtualThreadPinned {
+     duration = 300 ms
+     blockingOperation = "LockSupport.park"
+     pinnedReason = "VM call to com.example.vtcourse.t03.demos.tariffwait.TariffWaitPinningDemo$Tariffs.<clinit> on stack"
+     carrierThread = "ForkJoinPool-1-worker-1" (javaThreadId = 40)
+     eventThread = (javaThreadId = 39, virtual)
+     ...
+   }
+
+   jdk.VirtualThreadPinned {
+     duration = 305 ms
+     blockingOperation = "Object.wait"
+     pinnedReason = "Waited for initialization of com.example.vtcourse.t03.demos.tariffwait.TariffWaitPinningDemo$Tariffs by another thread"
+     carrierThread = "ForkJoinPool-1-worker-2" (javaThreadId = 43)
+     eventThread = (javaThreadId = 41, virtual)
+     stackTrace = [
+       java.lang.Class.forName0(String, boolean, ClassLoader)
+       java.lang.Class.forName(String, Class) line: 479
+       java.lang.Class.forName(String) line: 469
+       com.example.vtcourse.t03.demos.tariffwait.TariffWaitPinningDemo.checkout() line: 38
+       com.example.vtcourse.t03.demos.tariffwait.TariffWaitPinningDemo.lambda$main$1() line: 61
+       ...
+     ]
+   }
+   ```
+
+   Какой из трёх потоков `checkout` первым войдёт в `static`-блок, решает планировщик, поэтому от запуска к запуску это `checkout-1` или `checkout-2`. Поле `eventThread` иногда пустое: **JFR** (`Java Flight Recorder`) запомнил виртуальный поток до того, как `runNamed` дал ему имя. Поэтому поток узнают по `javaThreadId` и по стеку, а миллисекунды в вашем запуске будут немного другими.
+
+   - В обоих вариантах первое событие — **pinning** потока, который выполняет `static`-блок, как в случае 2. Этот поток держит первый **carrier** `worker-1`.
+   - В варианте 1 `health-check` ответил на `132 мс`, ещё до конца `static`-блока. Ждущие виртуальные потоки сделали `unmount` и не заняли второй **carrier**. Второго события нет.
+   - В варианте 2 `health-check` ответил только на `320 мс`. Второе событие показывает, что ждущий виртуальный поток держал второй **carrier** `worker-2` `305 мс`. В его стеке `Class.forName0` — **native frame**, который вызвал метод `checkout()` в варианте 2.
 
 4. Виртуальный поток блокируется, пока **ClassLoader** загружает класс при первом обращении к нему.
 
-   **ClassLoader** — объект, который находит файл `.class` и передаёт его байты в JVM. Обычно он читает класс с локального диска за доли миллисекунды. Медленно бывает, когда классы плагина лежат в удалённом JAR.
+   **ClassLoader** — объект, который находит файл `.class` и передаёт его байты в JVM. Обычно он читает класс с локального диска за доли миллисекунды. Медленно бывает, когда классы плагина лежат в удалённом JAR (Java Archive).
 
-   Пример. Сервис подключает правило скидки как плагин из удалённого JAR. Класс `Checkout` при первом вызове делает `new DiscountRule()`. JVM просит **ClassLoader** плагина найти `DiscountRule`, и **ClassLoader** качает класс по сети. Сеть здесь имитирует `sleep(300)`. Код — `src/main/java/com/example/vtcourse/t03/PluginLoadPinningDemo.java`:
+   Пример. Сервис подключает правило скидки как плагин из удалённого JAR (Java Archive). Класс `Checkout` при первом вызове делает `new DiscountRule()`. JVM просит **ClassLoader** плагина найти `DiscountRule`, и **ClassLoader** качает класс по сети. Сеть здесь имитирует `sleep(300)`.
+
+   Чтобы пример был одним файлом, классы плагина `Checkout` и `DiscountRule` вложены в `PluginLoadPinningDemo`. Байты их `.class` **ClassLoader** плагина берёт у родительского **ClassLoader**. Для JVM это всё равно классы плагина: их определяет `RemoteJarClassLoader`.
+
+   Где запускаются виртуальные потоки. Метод `main` загружает класс `Checkout` через **ClassLoader** плагина и запускает поток `checkout-1`, а через 100 мс поток `health-check`:
 
    ```java
-   // ClassLoader плагина: класс лежит в удалённом JAR
-   protected Class<?> loadClass(String name, boolean resolve) {
-       // скачивание класса по сети
-       sleep(300);
+   ClassLoader loader = new RemoteJarClassLoader(PluginLoadPinningDemo.class.getClassLoader());
 
-       byte[] bytes = readBytes(name);
+   // Checkout загружает ClassLoader плагина, поэтому и DiscountRule JVM попросит у него
+   Runnable checkout = (Runnable) loader
+           .loadClass(CHECKOUT_CLASS)
+           .getDeclaredConstructor()
+           .newInstance();
 
-       return defineClass(name, bytes, 0, bytes.length);
-   }
+   try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+       // виртуальный поток checkout-1 считает скидку через плагин
+       executor.submit(() -> runNamed("checkout-1", checkout));
 
-   // класс Checkout из того же плагина
-   public void run() {
-       int percent = new DiscountRule().percent();
+       Thread.sleep(HEALTH_CHECK_DELAY_MILLIS);
+
+       // виртуальный поток health-check показывает, свободен ли carrier
+       executor.submit(() -> runNamed("health-check", () -> log("health-check ответил")));
    }
    ```
 
-   Запуск с одним **carrier**:
+   Где виртуальный поток ждёт, пока **ClassLoader** загрузит класс. Метод `run` класса `Checkout` делает `new DiscountRule()`, и JVM вызывает `loadClass` у **ClassLoader** плагина в потоке `checkout-1`:
+
+   ```java
+   @Override
+   public void run() {
+       // первое обращение к DiscountRule: JVM вызывает loadClass в этом виртуальном потоке
+       int percent = new DiscountRule().percent();
+
+       log("скидка " + percent + "%");
+   }
+   ```
+
+   Внутри `loadClass` класса `RemoteJarClassLoader` скачивание класса по сети имитирует `sleep`:
+
+   ```java
+   if (name.equals(DISCOUNT_RULE_CLASS)) {
+       log("ClassLoader: качаю DiscountRule из удалённого JAR");
+
+       // скачивание класса по сети
+       sleep(REMOTE_JAR_MILLIS);
+   }
+   ```
+
+   Весь класс, включая `RemoteJarClassLoader` целиком, лежит в файле [`PluginLoadPinningDemo.java`](../../src/main/java/com/example/vtcourse/t03/demos/pluginload/PluginLoadPinningDemo.java).
+
+   Запуск JDK 27 с одним **carrier** и записью **JFR** (`Java Flight Recorder`). Сборка Gradle не нужна.
+
+   ```bash
+
+   cd /d D:\Project_infra\greeting-service-infra\virtual-threads-study\src\main\java\com\example\vtcourse\t03\demos\pluginload
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\java" "-Djdk.virtualThreadScheduler.parallelism=1" "-XX:StartFlightRecording:filename=c4.jfr,jdk.VirtualThreadPinned#threshold=10ms" PluginLoadPinningDemo.java
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.VirtualThreadPinned --stack-depth 12 c4.jfr
+   ```
 
    ```text
-   721 ms, checkout-1: ClassLoader: качаю DiscountRule из удалённого JAR
-   1028 ms, checkout-1: скидка 10%
-   1029 ms, health-check: health-check ответил
-   pinned checkout-1, 298 ms, Freeze or preempt failed
+   15 ms, checkout-1: ClassLoader: качаю DiscountRule из удалённого JAR
+   320 ms, checkout-1: скидка 10%
+   321 ms, health-check: health-check ответил
+
+   jdk.VirtualThreadPinned {
+     duration = 298 ms
+     pinnedReason = "Freeze or preempt failed (2)"
+     stackTrace = [
+       ...
+       java.lang.Thread.sleep(long) line: 593
+       com.example.vtcourse.t03.demos.pluginload.PluginLoadPinningDemo.sleep(long) line: 123
+       com.example.vtcourse.t03.demos.pluginload.PluginLoadPinningDemo$RemoteJarClassLoader.loadClass(String, boolean) line: 64
+       java.lang.ClassLoader.loadClass(String) line: 502
+       com.example.vtcourse.t03.demos.pluginload.PluginLoadPinningDemo$Checkout.run() line: 34
+       ...
+     ]
+   }
    ```
 
-   - Метод `loadClass` вызывает сама JVM, когда встречает `new DiscountRule()`. Поэтому под кадром `loadClass` на **call stack** лежит кадр JVM.
-   - Пока `loadClass` ждёт сеть, JVM не может сделать `unmount`. `checkout-1` держит **carrier** `298 мс`, и `health-check` ждёт до `1029 мс`.
+   - Метод `loadClass` вызывает сама JVM, когда встречает `new DiscountRule()`. В стеке события это видно: под `RemoteJarClassLoader.loadClass` сразу лежит `Checkout.run`, а вызова `loadClass` в коде `run` нет. Между ними — кадр JVM.
+   - Пока `loadClass` ждёт сеть, JVM не может сделать `unmount`. `checkout-1` держит **carrier** `298 мс`, и `health-check` ждёт до `321 мс`.
 
-В обычном приложении на Spring Boot эти случаи почти не встречаются. Контроллер, `@Service` и JDBC-драйвер PostgreSQL работают на Java-байткоде, без `native`-методов. Spring создаёт **bean** в `ApplicationContext`, а не качает данные в `static { … }`. Классы приложения лежат в локальном JAR, и **ClassLoader** читает их быстро.
+5. Виртуальный поток первый раз склеивает строки оператором `+`. Почему фабрика склейки даёт кадр native / кадр стека JVM и как это снимает `StringBuilder` — в [подтеме ниже](#почему-первый-оператор-плюс-закрепляет-carrier).
 
-**pinning** появляется в четырёх ситуациях: в `static`-блоке есть сеть или диск, класс инициализируют через `Class.forName`, плагин грузят из удалённого JAR или подключена библиотека с `native`-методами, например печать PDF.
+### Почему первый оператор плюс закрепляет carrier
+
+`StringConcatFactory.makeConcatWithConstants` — обычный Java-метод JDK, класс `java.lang.invoke.StringConcatFactory`. Сам по себе он не кадр native и не кадр стека JVM. Кадр native / кадр стека JVM появляется внутри первого вызова, когда JVM создаёт новый класс для этой склейки.
+
+Компилятор не склеивает `iban + ": -" + amount` в байткод `append`. Он ставит вызов фабрики. Первый раз, когда виртуальный поток доходит до этой строки, готового кода склейки ещё нет. Фабрика вызывает `InlineHiddenClassStrategy.generate`.
+
+`InlineHiddenClassStrategy` — вложенный класс той же фабрики в JDK, не класс приложения. Метод `generate` на лету собирает крошечный класс только для этого шаблона склейки: IBAN, литерал `": -"`, сумма. У этого класса нет файла `.java` в проекте и нет имени в пакете приложения. Такие классы JVM называет скрытыми. Потом фабрика кладёт скрытый класс в свою внутреннюю `ConcurrentHashMap`. Это не `byIban` из `PaymentLedger`.
+
+Сборка скрытого класса идёт через `defineClass`: JVM регистрирует новый класс. Этот участок — native-код и кадры самой виртуальной машины. Их JVM не умеет скопировать в **Java heap**.
+
+**unmount** копирует **call stack** виртуального потока с **carrier** в кучу, чтобы **carrier** взял другую работу. Скопировать можно только кадры Java-методов. Пока на стеке лежит кадр native или кадр стека JVM, копия невозможна. Поток остаётся на **carrier**. Это и есть **pinning**.
+
+Так падал `T03PayTest.manyAccounts` на строке `records.add(iban + ": -" + amount)` в `PaymentLedger.record`. Двести виртуальных потоков впервые дошли до этой склейки сразу. Поток `pay-11` в этот момент ждал монитор таблицы фабрики: `blockingOperation = "Contended monitor enter"`, вершина стека — `ConcurrentHashMap.putVal`. Ждать монитор виртуальный поток обычно может с **unmount**. Здесь ниже по стеку ещё шла генерация скрытого класса, поэтому сойти с **carrier** было нельзя. **JFR** пишет `pinnedReason = "Native or VM frame on stack"`. Длилось это доли миллисекунды, не запись в базу на 100 мс.
+
+Стек в тот момент:
+
+```text
+
+pay-11 (virtual)
+  T03PaymentService.pay
+    PaymentLedger.record
+      makeConcatWithConstants
+        generate
+          defineClass
+          putVal ждёт монитор
+```
+
+`pay-11` — виртуальный поток платежа. `record` — ваша строка с `+`. `makeConcatWithConstants` и `generate` — Java-методы JDK. `defineClass` — native / кадр JVM, его нельзя скопировать. `putVal` — место, где поток хотел сделать **unmount** и не смог.
+
+Второй и следующие вызовы той же склейки скрытый класс уже не собирают: фабрика вызывает готовый код. Поэтому на прогретой JVM этого **pinning** может не быть.
+
+Решение — не `+`, а `StringBuilder.append`. Это обычные Java-методы. Фабрика, `generate` и `defineClass` не вызываются. На стеке только Java-кадры, **unmount** при ожидании снова возможен. `StringBuffer` не нужен: буфер локальный, чужие потоки его не делят.
+
+Разбор полей того же события **JFR** — в [03-locks-pinning-errors.md](03-locks-pinning-errors.md).
+
+В обычном приложении на Spring Boot эти случаи почти не встречаются. Контроллер, `@Service` и драйвер JDBC (Java Database Connectivity) PostgreSQL работают на Java-байткоде, без `native`-методов. Spring создаёт **bean** в `ApplicationContext`, а не качает данные в `static { … }`. Классы приложения лежат в локальном JAR (Java Archive), и **ClassLoader** читает их быстро.
+
+**pinning** появляется в таких ситуациях: в `static`-блоке есть сеть или диск, класс инициализируют через `Class.forName`, плагин грузят из удалённого JAR (Java Archive), подключена библиотека с `native`-методами, например печать PDF (Portable Document Format), либо виртуальный поток первый раз склеивает строки через `+`.
 
 Аналогия.
 
@@ -330,7 +713,7 @@ RU:
 3. На **call stack** потока A лежит кадр JVM. JVM не может скопировать этот стек в **Java heap**, поэтому A не может сойти с **carrier**. **carrier** `worker-1` простаивает вместе с A.
 4. Виртуальный поток B готов работать, но ждёт свободный **carrier**. Планировщик делает **mount** потока B только после того, как `static`-блок закончился.
 
-JEP 491 перечисляет оставшиеся случаи закрепления:
+JEP 491 (JDK Enhancement Proposal 491) перечисляет оставшиеся случаи закрепления:
 
 - Источник: https://openjdk.org/jeps/491
 
@@ -348,7 +731,7 @@ RU:
 > - При блокировке внутри инициализатора класса. Это тоже случай, когда виртуальный поток закрепляет носитель из-за native-кадра на стеке.
 > - При ожидании, пока класс инициализирует другой поток (JVMS §5.5). Это особый случай: виртуальный поток блокируется в самой JVM и тем закрепляет носитель.
 
-JEP 491 вышел в JDK 24. В JDK 26 ожидание чужой инициализации класса переделали, поэтому третий пункт цитаты на JDK 27 действует только для пути через `Class.forName` и других нативных вызовов:
+JEP 491 (JDK Enhancement Proposal 491) вышел в JDK 24. В JDK 26 ожидание чужой инициализации класса переделали, поэтому третий пункт цитаты на JDK 27 действует только для пути через `Class.forName` и других нативных вызовов:
 
 - Источник: https://www.oracle.com/java/technologies/javase/26-relnote-issues.html
 
@@ -384,7 +767,7 @@ RU:
 
 > Виртуальный поток нельзя размонтировать во время блокирующих операций, если он закреплён на носителе. Виртуальный поток закреплён, когда выполняет native-метод или внешнюю функцию (см. Foreign Function and Memory API). Закрепление не делает приложение некорректным, но может мешать его масштабируемости.
 
-JEP 444 говорит, что планировщик не компенсирует закрепление:
+JEP 444 (JDK Enhancement Proposal 444) говорит, что планировщик не компенсирует закрепление:
 
 - Источник: https://openjdk.org/jeps/444
 
@@ -398,7 +781,7 @@ RU:
 
 На JDK 27 `виртуальный поток` закрепляется на **потоке-носителе**, если ждёт, пока на его **call stack** лежит **native frame** или кадр JVM.
 
-  - Так бывает в четырёх ситуациях: `native`-вызов, ожидание сети или диска внутри `static`-блока, ожидание чужой инициализации класса через `Class.forName` и медленная загрузка класса через **ClassLoader**.
+  - Так бывает в пяти ситуациях: `native`-вызов, ожидание сети или диска внутри `static`-блока, ожидание чужой инициализации класса через `Class.forName`, медленная загрузка класса через **ClassLoader** и первый оператор `+` у строк, пока фабрика склейки генерирует скрытый класс.
 
 Поэтому в `static`-блоке не ходят в сеть и не читают файлы.
 
@@ -408,7 +791,7 @@ RU:
 
 ## 3. synchronized или ReentrantLock
 
-После JEP 491 виртуальные потоки на выбор блокировки не влияют. `synchronized` **carrier** больше не держит. Значит, `ReentrantLock` берут не «чтобы не было pinning», а только если нужен таймаут, прерывание ожидания или честная очередь.
+После JEP 491 (JDK Enhancement Proposal 491) виртуальные потоки на выбор блокировки не влияют. `synchronized` **carrier** больше не держит. Значит, `ReentrantLock` берут не «чтобы не было pinning», а только если нужен таймаут, прерывание ожидания или честная очередь.
 
 `synchronized` короче. Монитор освобождается сам при выходе из блока, даже если блок бросил **exception**.
 
@@ -418,39 +801,58 @@ RU:
 - `lockInterruptibly()` позволяет прервать ожидание блокировки через `interrupt()`;
 - `new ReentrantLock(true)` пропускает потоки в порядке очереди.
 
-Блокировку держат как можно меньше. Если виртуальный поток выполняет I/O под блокировкой, остальные виртуальные потоки выстраиваются в очередь у этой блокировки, а не у **carrier**.
+Блокировку держат как можно меньше. Если виртуальный поток выполняет ввод-вывод под блокировкой, остальные виртуальные потоки выстраиваются в очередь у этой блокировки, а не у **carrier**.
 
-**Бизнес-пример.** В магазине одна фискальная касса на возвраты. Два клиента почти одновременно нажимают «оформить возврат» в приложении. Каждый HTTP-запрос в Spring Boot с виртуальными потоками — отдельный виртуальный поток. Оба вызывают один метод `refund` одного объекта кассы. Терминал кассы занят 3 секунды.
+**Бизнес-пример.** В магазине одна фискальная касса на возвраты. Два клиента почти одновременно нажимают «оформить возврат» в приложении. Каждый запрос HTTP (Hypertext Transfer Protocol) в Spring Boot с виртуальными потоками — отдельный виртуальный поток. Оба вызывают один метод `refund` одного объекта кассы. Терминал кассы занят 3 секунды.
 
-С `synchronized` второй виртуальный поток ждал бы все 3 секунды у монитора. HTTP-запрос клиента висел бы, пока касса не закончит чужой возврат.
+С `synchronized` второй виртуальный поток ждал бы все 3 секунды у монитора. Запрос HTTP клиента висел бы, пока касса не закончит чужой возврат.
 
 С `ReentrantLock.tryLock(2, SECONDS)` второй виртуальный поток ждёт не дольше 2 секунд. Если кассу не отдали, метод возвращает «касса занята», и клиент сразу видит ответ.
 
-Код — `src/main/java/com/example/vtcourse/t03/RefundDeskDemo.java`:
+Где запускаются виртуальные потоки. Метод `main` запускает возврат `order-1`, а через 50 мс возврат `order-2`. Каждый возврат — отдельный виртуальный поток, как отдельный запрос HTTP (Hypertext Transfer Protocol):
 
 ```java
+// каждый HTTP-запрос на возврат — свой виртуальный поток
+try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    executor.submit(() -> printRefund("order-1"));
+
+    Thread.sleep(SECOND_CLIENT_DELAY_MILLIS);
+
+    executor.submit(() -> printRefund("order-2"));
+}
+```
+
+Где виртуальный поток ждёт кассу не дольше 2 секунд. Метод `refund` вызывает `tryLock` с таймаутом на одном объекте `ReentrantLock`:
+
+```java
+// одна касса на весь магазин
 static final ReentrantLock cashbox = new ReentrantLock();
 
 static String refund(String orderId) throws InterruptedException {
-    if (!cashbox.tryLock(2, TimeUnit.SECONDS)) {
+    // ждать кассу не дольше 2 секунд
+    if (!cashbox.tryLock(CASHBOX_WAIT_SECONDS, TimeUnit.SECONDS)) {
         return orderId + ": касса занята, возврат поставлен в очередь";
     }
 
     try {
-        Thread.sleep(3000); // терминал кассы проводит возврат
+        // терминал кассы проводит возврат
+        Thread.sleep(TERMINAL_MILLIS);
+
         return orderId + ": возврат выполнен";
     } finally {
         cashbox.unlock();
     }
 }
+```
 
-public static void main(String[] args) throws InterruptedException {
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-        executor.submit(() -> printRefund("order-1"));
-        Thread.sleep(50);
-        executor.submit(() -> printRefund("order-2"));
-    }
-}
+Весь класс лежит в файле [`RefundDeskDemo.java`](../../src/main/java/com/example/vtcourse/t03/demos/refunddesk/RefundDeskDemo.java).
+
+Запуск JDK 27. Сборка Gradle и `--enable-preview` не нужны.
+
+```bash
+
+cd /d D:\Project_infra\greeting-service-infra\virtual-threads-study\src\main\java\com\example\vtcourse\t03\demos\refunddesk
+"C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\java" RefundDeskDemo.java
 ```
 
 ```text
@@ -474,7 +876,7 @@ order-1: возврат выполнен
 - Заказ `order-2` (`другой виртуальный поток`) подъехал к тому же шлагбауму. 2 секунды табло тикает, шлагбаум не открылся. Заказ едет в объезд: «касса занята».
 - Простой шлагбаум без табло — `synchronized`: второй заказ стоял бы, пока первый не уедет.
 
-JEP 491 говорит, как выбирать:
+JEP 491 (JDK Enhancement Proposal 491) говорит, как выбирать:
 
 - Источник: https://openjdk.org/jeps/491
 
@@ -486,11 +888,11 @@ JEP 491 говорит, как выбирать:
 
 RU:
 
-> Раз ключевое слово synchronized больше не закрепляет виртуальные потоки, выбирать между synchronized и API пакета java.util.concurrent.locks можно только по тому, что лучше решает задачу.
+> Раз ключевое слово synchronized больше не закрепляет виртуальные потоки, выбирать между synchronized и программным интерфейсом пакета java.util.concurrent.locks можно только по тому, что лучше решает задачу.
 >
 > …
 >
-> Используйте synchronized, где это практично, потому что так удобнее и меньше ошибок, а ReentrantLock и другие API java.util.concurrent.locks — когда нужна бо́льшая гибкость. В любом случае уменьшайте вероятность конкуренции, сужая область блокировок, и по возможности избегайте I/O и других блокирующих операций под блокировкой.
+> Используйте synchronized, где это практично, потому что так удобнее и меньше ошибок, а ReentrantLock и другие программные интерфейсы java.util.concurrent.locks — когда нужна бо́льшая гибкость. В любом случае уменьшайте вероятность конкуренции, сужая область блокировок, и по возможности избегайте ввода-вывода и других блокирующих операций под блокировкой.
 
 **Правило:** по умолчанию берут `synchronized`; `ReentrantLock` берут, когда нужны таймаут, прерывание ожидания или честная очередь.
 
@@ -498,34 +900,282 @@ RU:
 
 ## 4. Как найти закрепление
 
-Оставшийся **pinning** в работающем сервисе сам себя не показывает. Нужно увидеть, что виртуальный поток стоял на **carrier** дольше порога, на какой операции и почему не смог сделать **unmount**.
+Оставшийся **pinning** в работающем сервисе сам себя не показывает. Его находят тремя инструментами.
 
-Для этого в JDK есть событие JFR `jdk.VirtualThreadPinned`. Оно включено по умолчанию с порогом 20 мс. Поле `blockingOperation` называет операцию, на которой поток стоял. Поле `pinnedReason` называет причину, по которой поток не сошёл с **carrier**. Событие хранит стек вызовов.
+### Инструменты
 
-Список всех потоков, включая виртуальные, даёт команда `jcmd <pid> Thread.dump_to_file -format=json <file>`. Обычный `jstack` виртуальные потоки не пишет.
+| Что нужно узнать | Инструмент |
+|---|---|
+| Какой виртуальный поток закрепился, на какой операции и почему | событие **JFR** (`Java Flight Recorder`) `jdk.VirtualThreadPinned` |
+| Чем сейчас заняты все потоки, включая виртуальные | `jcmd <pid> Thread.dump_to_file -format=json <file>` |
+| Сколько **carrier** у планировщика и сколько задач ждёт в очереди | `jcmd <pid> Thread.vthread_scheduler` |
 
-Сколько **carrier** у планировщика и сколько виртуальных потоков ждёт в очереди, показывает `jcmd <pid> Thread.vthread_scheduler`.
+Обычный `jstack` виртуальные потоки не показывает.
+
+### Событие jdk.VirtualThreadPinned
+
+1. **Название события** — `jdk.VirtualThreadPinned`.
+2. **Когда JVM его пишет.** Виртуальный поток хотел подождать и отпустить **carrier**, но не смог из-за **pinning**.
+3. **Порог — 20 мс по умолчанию.** JVM пишет событие, только если закрепление длилось дольше 20 мс. Закрепление на 5 мс в журнал не попадает.
+4. **Порог меняют флагом запуска.** Например, `jdk.VirtualThreadPinned#threshold=10ms` внутри `-XX:StartFlightRecording` записывает закрепления дольше 10 мс.
+5. **Событие включено по умолчанию.** Его пишет любая запись **JFR**, отдельно включать не нужно.
+
+Поля события:
+
+| Поле | Что показывает | Пример |
+|---|---|---|
+| `duration` | сколько виртуальный поток держал **carrier** закреплённым | `30,0 s` |
+| `blockingOperation` | на какой операции поток ждал | `LockSupport.park`: внутри был `Thread.sleep` |
+| `pinnedReason` | почему поток нельзя было снять с **carrier** | `VM call to Tariffs.<clinit> on stack`: на стеке `static`-блок |
+| `carrierThread` | какой **carrier** был занят | `ForkJoinPool-1-worker-1` |
+| `eventThread` | какой виртуальный поток закрепился | `tariffs-loader` или пустая строка, если имя дали позже |
+| `stackTrace` | стек вызовов в момент закрепления | `park` → `sleep` → `Tariffs.<clinit>` → `loadTariffs` |
+
+`duration` — это поле события, а не его название и не порог. Порог решает, попадёт ли событие в журнал. `duration` показывает, сколько закрепление длилось на самом деле.
 
 Аналогия. У диспетчера есть журнал. Если машина простояла с заказом дольше 20 мс, диспетчер записывает, где и почему. Ещё у диспетчера есть сводка: сколько машин работает и сколько заказов ждёт.
 
-- Журнал простоев — событие JFR `jdk.VirtualThreadPinned`.
+- Журнал простоев — событие **JFR** (`Java Flight Recorder`) `jdk.VirtualThreadPinned`.
 - Список всех заказов — дамп через `jcmd Thread.dump_to_file`.
 - Сводка диспетчера — `jcmd Thread.vthread_scheduler`.
 
-```bash
+**Пример.** `jcmd` подключается только к работающей JVM, поэтому программе нужно прожить достаточно долго. `PinningDiagnosticsDemo` — сервис заказов, который работает 60 секунд:
 
-java -XX:StartFlightRecording:dumponexit=true,filename=recording.jfr -jar app.jar
-jfr print --events jdk.VirtualThreadPinned recording.jfr
-jcmd <pid> Thread.dump_to_file -format=json threads.json
-jcmd <pid> Thread.vthread_scheduler
+- 1000 виртуальных потоков `order-1` … `order-1000` ждут платёжный шлюз 60 секунд. Они сделали **unmount** и **carrier** не держат.
+- Виртуальный поток `tariffs-loader` впервые обращается к `Tariffs`, и `static`-блок качает тарифы 30 секунд. Этот поток закрепляет единственный **carrier**.
+- Виртуальный поток `health-check` стоит в очереди планировщика: свободного **carrier** для него нет.
+
+Где запускаются виртуальные потоки. Метод `main` запускает 1000 потоков заказов, затем поток `tariffs-loader`, затем поток `health-check`:
+
+```java
+try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    // 1000 виртуальных потоков заказов ждут платёжный шлюз 60 секунд
+    for (int index = 1; index <= ORDER_REQUESTS; index++) {
+        String name = "order-" + index;
+
+        executor.submit(() -> runNamed(name, PinningDiagnosticsDemo::waitPayment));
+    }
+
+    Thread.sleep(ORDERS_PARK_DELAY_MILLIS);
+
+    // виртуальный поток tariffs-loader закрепляет carrier
+    executor.submit(() -> runNamed("tariffs-loader", PinningDiagnosticsDemo::loadTariffs));
+
+    Thread.sleep(HEALTH_CHECK_DELAY_MILLIS);
+
+    // виртуальный поток health-check ждёт свободный carrier в очереди планировщика
+    executor.submit(() -> runNamed("health-check", () -> log("health-check ответил")));
+
+    log("во втором терминале запустите PinningInspect.java и вставьте этот pid");
+}
 ```
+
+Где один поток делает **unmount**, а другой закрепляет **carrier**. Метод `waitPayment` просто спит, а метод `loadTariffs` впервые обращается к `Tariffs`, и `static`-блок качает тарифы 30 секунд:
+
+```java
+static void waitPayment() {
+    // ожидание ответа платёжного шлюза: виртуальный поток делает unmount
+    sleep(PAYMENT_WAIT_MILLIS);
+}
+
+static void loadTariffs() {
+    // первое обращение к Tariffs: static-блок закрепляет единственный carrier на 30 секунд
+    int rate = Tariffs.RATES.get("standard");
+
+    log("тариф получен: " + rate);
+}
+```
+
+Класс `Tariffs` устроен так же, как в случае 2, только `static`-блок спит 30 секунд. Весь класс лежит в файле [`PinningDiagnosticsDemo.java`](../../src/main/java/com/example/vtcourse/t03/demos/diagnostics/PinningDiagnosticsDemo.java).
+
+`PinningInspect` — вспомогательная программа для второго терминала. Она спрашивает `pid` в консоли или читает его из аргумента командной строки. Затем она по очереди запускает `jcmd` и `jfr` того же JDK 27 и печатает пояснения к полям вывода.
+
+Где программа снимает диагностику. Метод `main` вызывает три команды:
+
+```java
+// сводка планировщика: сколько carrier и сколько задач в очереди
+run(List.of(JCMD_BIN, pid, "Thread.vthread_scheduler"));
+
+// дамп всех потоков, включая виртуальные, в файл threads.json
+run(List.of(JCMD_BIN, pid, "Thread.dump_to_file", "-format=json", DUMP_FILE));
+
+// после конца первого процесса: события закрепления из diagnostics.jfr
+run(List.of(JFR_BIN, "print", "--events", "jdk.VirtualThreadPinned", "--stack-depth", "10", DIAGNOSTICS_JFR));
+```
+
+Чтение `pid`, разбор поля `"carrier"` в дампе и пояснения к сводке `ForkJoinPool` лежат в файле [`PinningInspect.java`](../../src/main/java/com/example/vtcourse/t03/demos/diagnostics/PinningInspect.java).
+
+**Шаги.** Нужны два терминала.
+
+1. В первом терминале запустите живой процесс. После `cd /d` приглашение должно начинаться с `D:\`.
+
+   ```bash
+
+   cd /d D:\Project_infra\greeting-service-infra\virtual-threads-study\src\main\java\com\example\vtcourse\t03\demos\diagnostics
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\java" "-Djdk.virtualThreadScheduler.parallelism=1" "-XX:StartFlightRecording:dumponexit=true,filename=diagnostics.jfr,jdk.VirtualThreadPinned#threshold=10ms" PinningDiagnosticsDemo.java
+   ```
+
+   `-Djdk.virtualThreadScheduler.parallelism=1` — цель планировщика: один **carrier**. Тогда `health-check` не получит второй носитель и будет ждать, если единственный **carrier** закреплён.
+
+   Потолок `jdk.virtualThreadScheduler.maxPoolSize` не задаём: он остаётся 256. Если планировщик захочет добавить запасной платформенный поток, ему есть куда расти. В сводке `size` останется 1 — значит, запасной **carrier** не появился, потому что при **pinning** планировщик не вызывает `tryCompensate`, а не потому что упёрлись в потолок.
+
+   Программа печатает свой `pid`. Число `1960` ниже — пример из проверки. У вас будет другое.
+
+   ```text
+   12 ms, main: pid процесса: 1960
+   542 ms, tariffs-loader: static-блок Tariffs: качаю тарифы по сети 30 секунд
+   642 ms, main: во втором терминале запустите PinningInspect.java и вставьте этот pid
+   ```
+
+2. Во втором терминале, пока не прошли 30 секунд, запустите `PinningInspect.java`. `pid` в эту команду не пишите: программа спросит его сама.
+
+   ```bash
+
+   cd /d D:\Project_infra\greeting-service-infra\virtual-threads-study\src\main\java\com\example\vtcourse\t03\demos\diagnostics
+   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\java" PinningInspect.java
+   ```
+
+   Программа спросит:
+
+   ```text
+   Вставьте pid процесса и нажмите Enter:
+   ```
+
+   Вставьте число из строки `pid процесса` первого терминала и нажмите Enter. Если `pid` уже известен, его можно передать аргументом: `PinningInspect.java 1960`.
+
+   `PinningInspect` сам вызовет `jcmd Thread.vthread_scheduler`.
+
+   ```text
+   java.util.concurrent.ForkJoinPool@262e5d04[Running, parallelism = 1, size = 1, active = 1, running = 0, steals = 1001, tasks = 0, submissions = 1, delayed = 1000]
+   ```
+
+   Это `toString()` у `ForkJoinPool` планировщика виртуальных потоков, не у `ForkJoinPool.commonPool()`. `PinningInspect` после этой строки печатает ту же расшифровку. Числа ниже — этот запуск: 1000 заказов, один `tariffs-loader`, один `health-check`.
+
+   - `Running` — планировщик работает. Остановку (`Shutting down` / `Terminated`) не начинали.
+   - `parallelism = 1` — цель: сколько **carrier** должно быть. Это значение `jdk.virtualThreadScheduler.parallelism`.
+   - `size = 1` — сколько **carrier** сейчас запущено и ещё не завершилось. Совпадает с целью, запасной платформенный поток не появился.
+   - `active = 1` — сколько **carrier** сейчас выполняют задачу или берут её из чужой очереди. Единственный носитель занят `tariffs-loader`.
+   - `running = 0` — сколько **carrier** не стоят в `wait` или `sleep`. Ноль значит: этот носитель спит внутри закреплённого `Thread.sleep` и задачу при этом не отпустил.
+   - `steals = 1001` — сколько задач **carrier** взял не от себя. `main` отправил 1000 заказов, `tariffs-loader` и `health-check`. Worker уже стартовал 1000 заказов и `tariffs-loader`. Это 1001. `health-check` ещё в очереди, в `steals` его нет.
+   - `tasks = 0` — сколько задач лежит в очередях самих worker. У виртуальных потоков обычно ноль: они не делают `fork` в локальную очередь worker.
+   - `submissions = 1` — сколько задач ждут в очереди планировщика и ещё ни разу не стартовали. Это `health-check`.
+   - `delayed = 1000` — сколько задач спят по таймеру и ещё не готовы снова встать в очередь. Это 1000 потоков `order-…` в `sleep`. Они сделали **unmount** и **carrier** не занимают.
+
+   Источник полей `steals` и `delayed` — javadoc `ForkJoinPool`: https://docs.oracle.com/en/java/javase/27/docs/api/java.base/java/util/concurrent/ForkJoinPool.html
+
+   **Цитата:**
+
+   > getStealCount() — Returns an estimate of the total number of completed tasks that were executed by a thread other than their submitter.
+
+   **Перевод:**
+
+   > getStealCount() — возвращает оценку числа завершённых задач, которые выполнил не тот поток, который их отправил.
+
+   **Цитата:**
+
+   > getDelayedTaskCount() — Returns an estimate of the number of delayed (including periodic) tasks scheduled in this pool that are not yet ready to submit for execution.
+
+   **Перевод:**
+
+   > getDelayedTaskCount() — возвращает оценку числа отложенных (включая периодические) задач, которые ещё не готовы отправиться на выполнение.
+
+3. Тот же `PinningInspect` сразу снимет дамп в `threads.json` и напечатает поле `"carrier"` и строки с `clinit`.
+
+   Поле `"carrier": 40` — это не «40 потоков». `40` здесь **javaThreadId** одного платформенного потока-носителя. JVM выдаёт потокам уникальные номера по порядку: `1` часто у `main`, дальше служебные потоки, поэтому первый worker `ForkJoinPool` может получить номер `40`. Имя этого потока — `ForkJoinPool-1-worker-1`. У планировщика по-прежнему **один** **carrier**, как в сводке `size = 1`.
+
+   Строка `"carrier"` есть только у виртуального потока, который сейчас сидит на носителе. У 1000 потоков `order-…` этого поля нет. Поэтому совпадение одно. Строки с `clinit` показывают кадр `PinningDiagnosticsDemo$Tariffs.<clinit>`: этот поток стоит внутри `static`-блока.
+
+   Запись `tariffs-loader` в `threads.json` (откройте файл в IntelliJ и найдите `tariffs-loader`):
+
+   ```text
+   "tid": 1041,
+   "virtual": true,
+   "name": "tariffs-loader",
+   "state": "TIMED_WAITING",
+   "stack": [
+     "java.base\/jdk.internal.misc.Unsafe.park(Native Method)",
+     "java.base\/java.lang.VirtualThread.parkOnCarrierThread(VirtualThread.java:842)",
+     ...
+     "java.base\/java.lang.Thread.sleep(Thread.java:593)",
+     "com.example.vtcourse.t03.demos.diagnostics.PinningDiagnosticsDemo.sleep(PinningDiagnosticsDemo.java:90)",
+     "com.example.vtcourse.t03.demos.diagnostics.PinningDiagnosticsDemo$Tariffs.<clinit>(PinningDiagnosticsDemo.java:29)",
+     "com.example.vtcourse.t03.demos.diagnostics.PinningDiagnosticsDemo.loadTariffs(PinningDiagnosticsDemo.java:44)",
+     ...
+   ],
+   "carrier": 40
+   ```
+
+   `PinningInspect` рядом с этой строкой печатает:
+
+   ```text
+   "carrier": 40
+   40 — это javaThreadId одного carrier, не «40 потоков».
+   Этот платформенный поток называется ForkJoinPool-1-worker-1.
+   Таких строк 1. Столько виртуальных потоков сейчас закреплено на carrier.
+   ```
+
+   Для сравнения запись `order-1`:
+
+   ```text
+   "tid": 41,
+   "virtual": true,
+   "name": "order-1",
+   "state": "TIMED_WAITING",
+   "stack": [
+     "java.base\/java.lang.VirtualThread.parkNanos(VirtualThread.java:807)",
+     ...
+     "com.example.vtcourse.t03.demos.diagnostics.PinningDiagnosticsDemo.waitPayment(PinningDiagnosticsDemo.java:39)",
+     ...
+   ]
+   ```
+
+   - `"tid"` — номер этого потока в JVM. У виртуального `tariffs-loader` это `1041`, у платформенного **carrier** — `40`. Это разные потоки и разные номера.
+   - `"virtual": true` — запись про виртуальный поток. У **carrier** этого поля нет, либо оно `false`.
+   - `"name"` — имя, которое дал `runNamed`.
+   - `"state": "TIMED_WAITING"` — поток спит с таймаутом. Оба спят в `Thread.sleep`, по состоянию закреплённый не отличить.
+   - `"stack"` — **call stack**. У `tariffs-loader` сверху `Unsafe.park` и `parkOnCarrierThread`: сон идёт на **carrier**. У `order-1` сверху `parkNanos`: поток сошёл с носителя.
+   - `"carrier": 40` есть только у `tariffs-loader`. Это **javaThreadId** платформенного потока `ForkJoinPool-1-worker-1`, не количество потоков.
+   - У `order-1` поля `"carrier"` нет: после **unmount** номер носителя ему не нужен.
+   - `health-check` в дампе пока без имени: он ещё ни разу не запускался, и `runNamed` не успел дать ему имя.
+
+4. Когда первый терминал напишет `все заказы завершены` (около 60 секунд), во втором терминале нажмите Enter. `PinningInspect` сам напечатает события закрепления из `diagnostics.jfr`.
+
+   ```text
+   jdk.VirtualThreadPinned {
+     duration = 30,0 s
+     blockingOperation = "LockSupport.park"
+     pinnedReason = "VM call to com.example.vtcourse.t03.demos.diagnostics.PinningDiagnosticsDemo$Tariffs.<clinit> on stack"
+     carrierThread = "ForkJoinPool-1-worker-1" (javaThreadId = 40)
+     eventThread = "" (javaThreadId = 1041, virtual)
+     stackTrace = [
+       ...
+       com.example.vtcourse.t03.demos.diagnostics.PinningDiagnosticsDemo.sleep(long) line: 90
+       com.example.vtcourse.t03.demos.diagnostics.PinningDiagnosticsDemo$Tariffs.<clinit>() line: 29
+       com.example.vtcourse.t03.demos.diagnostics.PinningDiagnosticsDemo.loadTariffs() line: 44
+       ...
+     ]
+   }
+
+   Method                                                      Pinned Count Longest Pinning Total Time Pinned
+   ----------------------------------------------------------- ------------ --------------- -----------------
+   com.example.vtcourse.t03.demos.diagnostics.PinningDiagnosticsDemo.sleep(long)            1          30,0 s            30,0 s
+   ```
+
+   - Событие одно: закреплялся только `tariffs-loader`. 1000 потоков `order-…` событий не дали, потому что сделали **unmount**.
+   - `duration = 30,0 s` — сколько виртуальный поток простоял на **carrier** дольше порога. Это `sleep` внутри `static`-блока.
+   - `blockingOperation = "LockSupport.park"` — на какой операции поток стоял. `Thread.sleep` внутри паркует поток через `LockSupport.park`.
+   - `pinnedReason` — почему нельзя было сделать **unmount**: на стеке кадр JVM `Tariffs.<clinit>`.
+   - `carrierThread = "ForkJoinPool-1-worker-1" (javaThreadId = 40)` — тот же единственный **carrier**. `javaThreadId = 40` совпадает с полем `"carrier": 40` в дампе: это номер потока, не количество.
+   - `eventThread = ""` — **JFR** (`Java Flight Recorder`) запомнил виртуальный поток до того, как `runNamed` дал ему имя `tariffs-loader`. `javaThreadId = 1041` совпадает с `"tid"` в дампе. Поток узнают по стеку: `loadTariffs` → `Tariffs.<clinit>`.
+   - `stackTrace` — кадры Java на момент закрепления. Верхние кадры — `park` и `sleep`, ниже — `Tariffs.<clinit>` и `loadTariffs`.
+   - Таблица `pinned-threads`: `Pinned Count` — сколько раз этот метод закреплял поток, `Longest Pinning` — самое долгое закрепление, `Total Time Pinned` — сумма. Здесь один раз, 30 секунд.
 
 **Разбор команд:**
 
-1. Первая команда запускает приложение с записью JFR и сохраняет запись в `recording.jfr` при завершении JVM.
-2. Вторая команда печатает из записи только события закрепления.
-3. Третья команда сохраняет дамп всех потоков работающего процесса в `threads.json`.
-4. Четвёртая команда показывает, сколько **carrier** у планировщика и сколько виртуальных потоков ждёт в очереди.
+1. `java … PinningDiagnosticsDemo.java` запускает живой процесс с записью **JFR** (`Java Flight Recorder`). `dumponexit=true` сохраняет `diagnostics.jfr` рядом с исходником, когда JVM заканчивает работу.
+2. `java … PinningInspect.java` спрашивает `pid` или читает его из аргумента и вызывает `jcmd Thread.vthread_scheduler`: сколько **carrier** у планировщика, сколько из них занято и сколько виртуальных потоков ждёт в очереди.
+3. Тот же класс сохраняет дамп всех потоков, включая виртуальные, в `threads.json` и печатает строки с `"carrier"` и `clinit`.
+4. После Enter он печатает из `diagnostics.jfr` события `jdk.VirtualThreadPinned` и сводку `pinned-threads`.
 
 Java SE 27 Core Libraries, раздел «Virtual Threads», описывает событие закрепления:
 
@@ -537,7 +1187,7 @@ RU:
 
 > Событие jdk.VirtualThreadPinned означает, что виртуальный поток был закреплён (и его носитель не освободился) дольше порогового времени. Событие включено по умолчанию с порогом 20 мс. Оно описывает, какая операция блокирует виртуальный поток, и причину.
 
-JEP 444 объясняет, почему обычный дамп потоков не показывает виртуальные потоки:
+JEP 444 (JDK Enhancement Proposal 444) объясняет, почему обычный дамп потоков не показывает виртуальные потоки:
 
 - Источник: https://openjdk.org/jeps/444
 
@@ -547,7 +1197,7 @@ RU:
 
 > К сожалению, традиционный дамп потоков JDK, который получают через jstack или jcmd, показывает плоский список потоков. Это подходит для десятков или сотен платформенных потоков, но не подходит для тысяч или миллионов виртуальных потоков. Поэтому мы не будем расширять традиционные дампы потоков виртуальными потоками; вместо этого мы введём в jcmd новый вид дампа, который покажет виртуальные потоки рядом с платформенными, сгруппированными осмысленным образом.
 
-**Правило:** закрепление ищут по JFR-событию `jdk.VirtualThreadPinned`, а общую картину смотрят в дампе потоков через `jcmd`.
+**Правило:** закрепление ищут по событию **JFR** (`Java Flight Recorder`) `jdk.VirtualThreadPinned`, а общую картину смотрят в дампе потоков через `jcmd`.
 
 ---
 
@@ -555,12 +1205,12 @@ RU:
 
 1. Сервис на JDK 27 запущен с 8 носителями. В нём 1000 виртуальных потоков одновременно входят каждый в свой `synchronized`-блок и внутри ждут ответа базы данных 200 мс. Простаивают ли носители всё это время? Почему?
 2. Склад хранит очередь заказов в `synchronized`-методах, и 200 виртуальных потоков-сборщиков ждут новый заказ в `wait()`. Сервис запущен с 8 носителями. Могут ли остальные виртуальные потоки сервиса работать, пока 200 сборщиков ждут? Почему?
-3. Класс `Tariffs` в `static`-блоке загружает тарифы по сети, это занимает 2 секунды. Сразу после старта сервиса 500 виртуальных потоков впервые обращаются к `Tariffs`. Что происходит с носителями в эти 2 секунды и почему JDK не может снять потоки с носителей?
-4. Виртуальный поток вызывает через Foreign Function & Memory API нативную функцию, которая блокируется на 5 секунд. Добавит ли планировщик носитель взамен занятого, как он делает при чтении файла? Почему?
+3. Класс `Tariffs` в `static`-блоке загружает тарифы по сети, это занимает 2 секунды. JVM выполняет этот `static`-блок в том виртуальном потоке, который первым обратился к `Tariffs`. Что происходит с носителем этого виртуального потока в эти 2 секунды и почему JDK не может снять именно этот поток с носителя?
+4. Виртуальный поток вызывает через Foreign Function and Memory API нативную функцию, которая блокируется на 5 секунд. На стеке лежит **native frame**. Добавит ли планировщик второй носитель, пока первый занят? Почему да или нет?
 5. Касса магазина одна, и возврат через терминал занимает до секунды. Если касса занята дольше 2 секунд, клиенту нужно сразу ответить «касса занята». Что выбрать: `synchronized` или `ReentrantLock`, и какой метод даст такое поведение?
-6. Метод под блокировкой записывает строку в общий журнал, а затем отправляет письмо по SMTP, что занимает 300 мс. Все потоки виртуальные, и `synchronized` их не закрепляет. Почему этот код всё равно медленный и как его исправить?
-7. Под нагрузкой сервис отвечает медленно, а процессор почти свободен. Есть подозрение, что виртуальные потоки закрепляются на носителях. Какое событие JFR покажет закрепление, с каким порогом оно записывается и какие поля назовут операцию и причину?
-8. Нужно увидеть, чем заняты 50 000 виртуальных потоков работающего сервиса. Обычный `jstack` их не показывает. Какой командой получить дамп с виртуальными потоками и в каком формате?
+6. Несколько виртуальных потоков пишут строки в один общий журнал. Запись в журнал стоит в `synchronized`-блоке: монитор защищает этот общий файл. В тот же `synchronized`-блок добавили отправку письма по SMTP (Simple Mail Transfer Protocol). Письмо занимает 300 мс и к записи в журнал не относится. Пока письмо уходит, поток держит монитор журнала. **pinning** нет: `synchronized` носитель не держит. Почему сервис из-за этого отвечает медленно и как исправить?
+7. Под нагрузкой сервис отвечает медленно, процессор почти свободен. Есть подозрение, что виртуальные потоки закрепляются на носителях. Журнал **JFR** (`Java Flight Recorder`) пишет событие закрепления не на каждую короткую паузу, а только если виртуальный поток держал **carrier** дольше заданного числа миллисекунд. Как называется это событие? Сколько миллисекунд это число по умолчанию? Какие два поля в событии назовут: на какой операции поток ждал и почему его нельзя было снять с **carrier**?
+8. Нужно увидеть, чем заняты 50 000 виртуальных потоков работающего сервиса. Обычный дамп потоков (`jstack`) их не показывает. Почему этот дамп виртуальные потоки не пишет? Каким видом дампа смотрят виртуальные потоки?
 
 ---
 

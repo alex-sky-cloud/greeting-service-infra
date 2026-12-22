@@ -1,4 +1,6 @@
-package com.example.vtcourse.t03;
+package com.example.vtcourse.t03.printer.service;
+
+import com.example.vtcourse.t03.printer.domain.ReceiptPrinter;
 
 import com.example.vtcourse.common.Todo;
 

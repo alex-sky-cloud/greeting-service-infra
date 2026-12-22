@@ -21,6 +21,7 @@
   - [Цена fair](#l0-fair-cena)
   - [Почему тогда ReentrantLock называют гибче synchronized](#l0-fair-synchronized)
 - [tryLock и lockInterruptibly](#l0-trylock)
+  - [Ошибка с tryLock при однократной загрузке тарифов](#l0-tariff-trylock)
 - [Condition: await и signal](#l0-condition)
 - [ReentrantLock и virtual threads](#l0-virtual)
 - [Сравнение с synchronized](#l0-synchronized)
@@ -959,6 +960,211 @@ tryLock с таймаутом 100 мс: false, ждали 100 мс
 waiter: ожидание прервано, InterruptedException
 После прерывания в очереди: 0
 ```
+
+---
+
+<a id="l0-tariff-trylock"></a>
+
+### Ошибка с tryLock при однократной загрузке тарифов
+
+Задача такая. Метод `rate` вызывают **virtual thread**. Планировщик **virtual thread** запускает на этот метод 200, 1000 или 2000 потоков. `TariffClient` должен загрузить тарифы по сети только один раз и заполнить `ConcurrentHashMap`. Остальные потоки должны дождаться этой загрузки и взять цену из уже заполненной карты.
+
+Исходный код `T03TariffService`:
+
+```java
+public class T03TariffService {
+
+    private final TariffClient client;
+
+    ReentrantLock lock = new ReentrantLock();
+
+    Map<String, Integer> stringIntegerMap = new ConcurrentHashMap<>();
+
+    public T03TariffService(TariffClient client) {
+        this.client = client;
+    }
+
+    /** Задача 2. Цена доставки по плану; тарифы загружаются по сети один раз. */
+    public int rate(String plan) throws InterruptedException {
+        
+        if(stringIntegerMap.isEmpty() && lock.tryLock(1, TimeUnit.MILLISECONDS)) {
+            try {
+                stringIntegerMap = client.fetchRates();
+                return stringIntegerMap.get(plan);
+            }finally {
+                lock.unlock();
+            }
+
+        }
+
+        return stringIntegerMap.get(plan);
+    }
+}
+```
+
+#### Почему потоки проскакивают if и сразу вызывают get
+
+Условие состоит из двух частей, соединённых оператором `&&`.
+
+- `stringIntegerMap.isEmpty()` проверяет, пуста ли карта.
+- `lock.tryLock(1, TimeUnit.MILLISECONDS)` пробует взять **lock** и ждёт не дольше 1 мс.
+- Если **lock** за 1 мс не получен, метод возвращает `false`.
+- Если хотя бы одна часть условия равна `false`, всё условие равно `false`.
+- Тогда поток не входит в блок `if`.
+- Он сразу выполняет последнюю строку `return stringIntegerMap.get(plan);`.
+
+Загрузка по сети длится дольше 1 мс. Первый поток держит **lock** всё время загрузки. Остальные потоки видят пустую карту, ждут **lock** только 1 мс и получают `false`. Они не дожидаются заполнения карты и вызывают `get` у пустой карты.
+
+#### Как проходит эта ситуация
+
+1. Все **virtual thread** входят в `rate`, пока карта пустая.
+2. Один поток получает **lock** и вызывает `client.fetchRates()`.
+3. Загрузка тарифов по сети занимает около 300 мс.
+4. Остальные потоки видят `stringIntegerMap.isEmpty() == true`.
+5. Они вызывают `lock.tryLock(1, TimeUnit.MILLISECONDS)`.
+6. **lock** занят первым потоком, поэтому через 1 мс `tryLock` возвращает `false`.
+7. Эти потоки пропускают блок `if`.
+8. Они вызывают `stringIntegerMap.get(plan)` у пустой карты.
+9. `get` возвращает `null`.
+10. Метод объявлен с типом `int`, поэтому Java распаковывает `Integer` в `int` вызовом `intValue()`.
+11. Вызов `intValue()` у `null` бросает `NullPointerException`.
+12. Первый поток заканчивает загрузку, записывает карту в поле и возвращает цену.
+
+Текст исключения на JDK 27:
+
+```text
+java.lang.NullPointerException: Cannot invoke "java.lang.Integer.intValue()" because the return value of "java.util.Map.get(Object)" is null
+```
+
+#### Результат запуска исходного кода
+
+**Что делает запуск.** `ExecutorService` из `Executors.newVirtualThreadPerTaskExecutor()` запускает метод `rate` в отдельных **virtual thread**. Загрузка тарифов в `fetchRates` длится 300 мс. Для каждого потока считается, вернул ли он цену или получил `NullPointerException`.
+
+**Что показывает запуск.** Цену получает только поток, который взял **lock**. Все остальные потоки получают `NullPointerException`.
+
+```text
+виртуальных потоков: 200
+успешно получили тариф: 1
+NullPointerException: 199
+другие исключения: 0
+вызовов client.fetchRates(): 1
+время: 312 мс
+```
+
+```text
+виртуальных потоков: 1000
+успешно получили тариф: 1
+NullPointerException: 999
+другие исключения: 0
+вызовов client.fetchRates(): 1
+время: 308 мс
+```
+
+```text
+виртуальных потоков: 2000
+успешно получили тариф: 1
+NullPointerException: 1999
+другие исключения: 0
+вызовов client.fetchRates(): 1
+время: 309 мс
+```
+
+#### Какие ещё ошибки есть в этом коде
+
+- `tryLock` с таймаутом 1 мс не заставляет поток дождаться загрузки.
+- Внутри блока `if` нет повторной проверки `isEmpty`. Если поток получит **lock** после того, как первый поток уже заполнил карту, он снова вызовет `client.fetchRates()`. При таймауте 1 мс этого обычно не видно, потому что опоздавшие потоки не получают **lock** и уходят в `get`. Если увеличить таймаут так, чтобы потоки дождались **lock**, они начнут загружать тарифы по очереди.
+- Поле `stringIntegerMap` не объявлено как `volatile`. Поток, который читает поле без **lock**, может не увидеть ссылку на новую карту, записанную другим потоком.
+- Метод возвращает `int`, а `get` возвращает `Integer`. Если ключа нет, распаковка `null` бросает `NullPointerException`.
+
+#### Какие варианты прохождения есть
+
+- **Исходный вариант с `tryLock(1, TimeUnit.MILLISECONDS)`.** Загрузка идёт один раз, но остальные потоки не ждут её окончания и падают с `NullPointerException`.
+- **`tryLock` с большим таймаутом без повторной проверки.** Потоки дождутся **lock**, но каждый следующий поток после получения **lock** снова вызовет `client.fetchRates()`, если проверка `isEmpty` не повторена внутри **lock**.
+- **Ожидание через `lockInterruptibly` с повторной проверкой.** Потоки, которые пришли во время загрузки, ждут освобождения **lock**. После получения **lock** поток ещё раз проверяет карту. Если карта уже заполнена, он не вызывает `client.fetchRates()` и берёт цену из загруженной карты.
+
+Для этой задачи подходит третий вариант. **virtual thread**, который ждёт **lock** в `lockInterruptibly`, делает **unmount** и не занимает **carrier thread**. Метод `rate` уже объявляет `throws InterruptedException`, поэтому `lockInterruptibly` подходит к его сигнатуре.
+
+#### Исправленный метод
+
+**Что делает следующий код.** Если карта пустая, поток берёт **lock** через `lockInterruptibly` и ждёт столько, сколько длится загрузка. Внутри **lock** он повторно проверяет карту. Загрузку выполняет только поток, который увидел пустую карту уже после получения **lock**.
+
+**Что он показывает.** Все **virtual thread** получают цену, а `client.fetchRates()` вызывается один раз.
+
+Изменения в полях и методе:
+
+```java
+volatile Map<String, Integer> stringIntegerMap = new ConcurrentHashMap<>();
+```
+
+```java
+/** Задача 2. Цена доставки по плану; тарифы загружаются по сети один раз. */
+public int rate(String plan) throws InterruptedException {
+
+    // tariffs: локальная ссылка на карту тарифов
+    Map<String, Integer> tariffs = stringIntegerMap;
+    // Если карта ещё пустая, тарифы нужно загрузить
+    if (tariffs.isEmpty()) {
+        // Ждём, пока первый поток закончит загрузку и отпустит lock
+        lock.lockInterruptibly();
+        try {
+            // Берём актуальную ссылку на карту после получения lock
+            tariffs = stringIntegerMap;
+            // Повторная проверка: другой поток мог уже загрузить тарифы
+            if (tariffs.isEmpty()) {
+                // Загружаем тарифы по сети только один раз
+                tariffs = client.fetchRates();
+                // Публикуем загруженную карту для остальных потоков
+                stringIntegerMap = tariffs;
+            }
+        } finally {
+            // Отпускаем lock и будим следующий ожидающий поток
+            lock.unlock();
+        }
+    }
+
+    // Возвращаем цену из уже загруженной карты
+    return tariffs.get(plan);
+}
+```
+
+Почему так работает.
+
+- `lockInterruptibly` ждёт, пока первый поток не закончит загрузку и не вызовет `unlock`.
+- Повторная проверка `tariffs.isEmpty()` внутри **lock** не даёт следующему потоку загрузить тарифы ещё раз.
+- `volatile` у поля `stringIntegerMap` гарантирует, что поток, который читает поле без **lock**, увидит ссылку на загруженную карту.
+- Локальная переменная `tariffs` хранит ссылку на карту, которую поток проверил. Поэтому `get` вызывается у той же карты.
+- `unlock` стоит в `finally`, поэтому **lock** освобождается и при исключении во время загрузки.
+
+#### Результат запуска исправленного метода
+
+```text
+виртуальных потоков: 200
+успешно получили тариф: 200
+NullPointerException: 0
+другие исключения: 0
+вызовов client.fetchRates(): 1
+время: 313 мс
+```
+
+```text
+виртуальных потоков: 1000
+успешно получили тариф: 1000
+NullPointerException: 0
+другие исключения: 0
+вызовов client.fetchRates(): 1
+время: 321 мс
+```
+
+```text
+виртуальных потоков: 2000
+успешно получили тариф: 2000
+NullPointerException: 0
+другие исключения: 0
+вызовов client.fetchRates(): 1
+время: 337 мс
+```
+
+После первой загрузки карта уже не пустая. Следующие вызовы `rate` не берут **lock** и сразу читают цену через `get`.
 
 ---
 

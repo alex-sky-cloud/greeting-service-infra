@@ -22,7 +22,11 @@ public final class CallStats {
     public void enter() {
         calls.incrementAndGet();
         threads.add(Thread.currentThread());
-        maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+        int current = inFlight.incrementAndGet();
+        int seen = maxInFlight.get();
+        while (current > seen && !maxInFlight.compareAndSet(seen, current)) {
+            seen = maxInFlight.get();
+        }
     }
 
     /** Вызов закончился: успешно, с ошибкой или прерыванием. */

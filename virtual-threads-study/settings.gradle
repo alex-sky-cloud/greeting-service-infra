@@ -4,3 +4,6 @@ plugins {
 }
 
 rootProject.name = 'virtual-threads-study'
+
+// Практика к 03-locks-pinning-additional.md: Spring Boot и поиск pinning через JFR.
+include 'pinning-lab'

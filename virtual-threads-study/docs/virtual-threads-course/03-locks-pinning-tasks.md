@@ -16,45 +16,79 @@
 ## Оглавление
 
 - [Правила](#правила)
+- [Как посмотреть запись JFR текущего теста](#как-посмотреть-запись-jfr-текущего-теста)
 - [Задача 1. Платежи по счетам клиентов](#задача-1-платежи-по-счетам-клиентов)
 - [Задача 2. Тарифы без static-блока](#задача-2-тарифы-без-static-блока)
 - [Задача 3. Единственный принтер чеков](#задача-3-единственный-принтер-чеков)
 - [Задача 4. Подтверждение заказа и письмо клиенту](#задача-4-подтверждение-заказа-и-письмо-клиенту)
 - [Проверка](#проверка)
+- [Разбор ошибок](03-locks-pinning-errors.md) — как читать событие `jdk.VirtualThreadPinned`, если второй тест задачи 1 его записал
 
 ---
 
 ## Правила
 
-| Задача | Класс решения | Тест |
-|---|---|---|
-| 1 | `t03/T03PaymentService` | `T03PayTest` |
-| 2 | `t03/T03TariffService` | `T03TariffTest` |
-| 3 | `t03/T03PrinterTasks` | `T03PrintReceiptTest` |
-| 4 | `t03/T03OrderConfirmation` | `T03ConfirmOrderTest` |
+Каждая задача лежит в своём каталоге внутри `src/main/java/com/example/vtcourse/t03`. Общие для задачи классы — рядом, в `domain`, `ledger`, `client`, `journal` или `mail`. Менять готовые классы не нужно.
 
-Готовые классы менять не нужно. Каждый из них изображает внешнюю систему: пока идёт вызов, поток заблокирован, как при ожидании сети или диска.
+| Задача | Каталог | Класс решения | Тест |
+|---|---|---|---|
+| 1 | `t03/payments` | `payments/service/T03PaymentService` | `T03PayTest` |
+| 2 | `t03/tariffs` | `tariffs/service/T03TariffService` | `T03TariffTest` |
+| 3 | `t03/printer` | `printer/service/T03PrinterTasks` | `T03PrintReceiptTest` |
+| 4 | `t03/confirmation` | `confirmation/service/T03OrderConfirmation` | `T03ConfirmOrderTest` |
 
-- `Account` — счёт клиента в памяти сервиса. На один IBAN в сервисе ровно один объект `Account`. Класс не потокобезопасен.
-  - `balance()` — текущий баланс;
-  - `withdraw(amount)` — уменьшает баланс без проверок.
-- `PaymentLedger` — таблица операций в базе данных.
-  - `record(iban, amount)` — записывает операцию списания, блокирует поток на 100 мс.
-- `TariffClient` — клиент сервиса тарифов.
-  - `fetchRates()` — запрашивает тарифы по сети, блокирует поток на 300 мс и возвращает `Map<String, Integer>`: план, например `"standard"`, и цену доставки в рублях.
-- `ReceiptPrinter` — единственный принтер чеков на кассе.
-  - `print(receiptId)` — печатает чек, блокирует поток на 300 мс. Две печати одновременно портят оба чека.
-  - Чек с номером на `JAM`, например `JAM-1`, зажёвывает бумагу: `print` бросает `IllegalStateException`.
-- `OrderJournal` — журнал подтверждённых заказов в файле.
-  - `append(line)` — дописывает строку, блокирует поток на 5 мс.
-- `MailSender` — отправка писем клиентам по SMTP.
-  - `send(orderId, confirmationNumber)` — отправляет письмо, блокирует поток на 300 мс. Почтовый сервер принимает много писем одновременно.
+В тексте задачи ниже повторены путь к классу решения, метод и готовые классы этой задачи. В таблицу выше заглядывать не обязательно.
+
+---
+
+## Как посмотреть запись JFR текущего теста
+
+Строка таблицы «**JFR** (`Java Flight Recorder`) не записал ни одного события `jdk.VirtualThreadPinned`» значит: во время этого теста JVM не видела закрепления виртуального потока на **carrier**. Тест сам включает запись и после остановки кладёт файл. Ниже — где этот файл лежит и как его открыть. Какая именно команда нужна, повторено в конце каждой задачи, у которой есть такая строка.
+
+Класс `PinnedEvents` — вспомогательный класс тестов. На время метода он включает **JFR** (`Java Flight Recorder`) с порогом `0` мс, чтобы в файл попали и короткие закрепления.
+
+**Где лежит запись.** Файл всегда один: `D:\Project_infra\greeting-service-infra\virtual-threads-study\build\pinned-events.jfr`. Перед новой записью тест сам удаляет предыдущий файл с этим именем, без диалога, и пишет заново. Поэтому в файле лежит только последний прогон с `PinnedEvents`. Сначала запускают один метод из раздела задачи и сразу после него смотрят этот путь. Запускать весь пакет `t03` и потом гадать, чей это файл, нельзя.
+
+**Как смотреть.**
+
+1. Запустите один метод теста. В IntelliJ откройте класс теста и нажмите зелёную стрелку слева от метода, не слева от класса. В Git Bash — команду Gradle из раздела задачи. Путь начинается с `/d/`, это не WSL.
+2. Если тест красный из-за pinning, блок `jdk.VirtualThreadPinned` уже напечатан в панели Test Results и в выводе Gradle. Это те же данные, что в файле.
+3. Печать файла из Git Bash. Команда `jfr` — из JDK 27, голый `jfr` в PATH может быть от JDK 17:
+
+```bash
+
+cd /d/Project_infra/greeting-service-infra/virtual-threads-study
+"/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jfr" print --events jdk.VirtualThreadPinned --stack-depth 12 build/pinned-events.jfr
+```
+
+Флаг `--events` оставляет в выводе только закрепление. Флаг `--stack-depth 12` печатает достаточно кадров, чтобы были видны ваш метод и кадр JVM, если событие есть.
+
+Если команда ничего не печатает, событий `jdk.VirtualThreadPinned` нет. Это как раз то, что просит строка таблицы.
+
+Если блоки есть, поля и стек читают по [03-locks-pinning-errors.md](03-locks-pinning-errors.md).
+
+Встроенный **Profiler** IntelliJ этот файл не откроет: **Open Snapshot** ждёт снимок с CPU-сэмплами. Чтобы смотреть `.jfr` графически, поставьте плагин [Java JFR Profiler](https://plugins.jetbrains.com/plugin/20937-java-jfr-profiler). Установка — в [Установка и настройка Java JFR Profiler.md](../../../profiling-study/docs/Установка%20и%20настройка%20Java%20JFR%20Profiler.md). Как найти `duration`, `blockingOperation` и `pinnedReason` — в [Просмотр pinning в Java JFR Profiler.md](../../../profiling-study/docs/Просмотр%20pinning%20в%20Java%20JFR%20Profiler.md). Файл открывайте из дерева проекта: `virtual-threads-study/build/pinned-events.jfr`.
 
 ---
 
 ## Задача 1. Платежи по счетам клиентов
 
 **Раздел конспекта:** 1. synchronized освобождает carrier.
+
+**Каталог:** `src/main/java/com/example/vtcourse/t03/payments`
+
+**Класс решения:** `payments/service/T03PaymentService.java`, пакет `com.example.vtcourse.t03.payments.service`. Заполните метод `pay`. Класс уже создан, внутри стоит `Todo.task("03.1")`.
+
+**Тест:** `src/test/java/com/example/vtcourse/t03/payments/T03PayTest.java`
+
+**Готовые классы этой задачи** (менять не нужно):
+
+- `payments/domain/Account.java` — счёт клиента в памяти. На один IBAN в сервисе ровно один объект `Account`. Класс не потокобезопасен.
+  - `iban()` — номер счёта;
+  - `balance()` — текущий баланс;
+  - `withdraw(amount)` — уменьшает баланс без проверок.
+- `payments/ledger/PaymentLedger.java` — таблица операций в базе данных.
+  - `record(iban, amount)` — записывает операцию списания, блокирует поток на 100 мс.
 
 **Ситуация:**
 
@@ -66,7 +100,7 @@
 
 **Что сделать:**
 
-`pay(Account account, long amount)` — списать сумму со счёта.
+В классе `T03PaymentService` заполните метод `pay(Account account, long amount)` — списать сумму со счёта. Поле `ledger` уже внедрено в конструкторе.
 
 1. Если на счёте хватает денег: записать операцию через `ledger.record(account.iban(), amount)`, затем вызвать `account.withdraw(amount)` и вернуть `true`.
 2. Если денег не хватает: вернуть `false`, в базу ничего не писать.
@@ -86,7 +120,27 @@
 |---|---|
 | 10 платежей по 100 со счёта `RU-1` с балансом 500 | 5 раз `true`, баланс 0, по `RU-1` одновременно пишется одна операция |
 | 200 платежей по 100 с 200 разных счетов с балансом 1000 | все `true`, у каждого счёта 900, всё вместе быстрее 3 секунд |
-| те же 200 платежей | JFR не записал ни одного события `jdk.VirtualThreadPinned` |
+| те же 200 платежей | **JFR** (`Java Flight Recorder`) не записал ни одного события `jdk.VirtualThreadPinned` |
+
+**Как посмотреть запись этого теста.** Сценарий «200 платежей» пишет **JFR** (`Java Flight Recorder`) метод `manyAccounts` класса `T03PayTest`. Файл после прогона: `virtual-threads-study/build/pinned-events.jfr`. Общие шаги — в [Как посмотреть запись JFR текущего теста](#как-посмотреть-запись-jfr-текущего-теста).
+
+В IntelliJ откройте `src/test/java/com/example/vtcourse/t03/payments/T03PayTest.java` и нажмите зелёную стрелку слева от метода `manyAccounts`.
+
+В Git Bash сначала прогон, затем печать той же записи:
+
+```bash
+
+cd /d/Project_infra/greeting-service-infra/virtual-threads-study
+./gradlew test --tests "com.example.vtcourse.t03.payments.T03PayTest.manyAccounts"
+```
+
+```bash
+
+cd /d/Project_infra/greeting-service-infra/virtual-threads-study
+"/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jfr" print --events jdk.VirtualThreadPinned --stack-depth 12 build/pinned-events.jfr
+```
+
+Если второй тест всё же записал короткие события `jdk.VirtualThreadPinned` со стеком `ClassLoader.loadClass`, это не ошибка в `pay`. Разбор полей и стека — в [03-locks-pinning-errors.md](03-locks-pinning-errors.md).
 
 Одна блокировка на весь сервис проводит 200 платежей по очереди: `200 × 100 мс = 20 с`. Тест это заметит.
 
@@ -95,6 +149,17 @@
 ## Задача 2. Тарифы без static-блока
 
 **Раздел конспекта:** 2. В каких случаях ещё возможен pinning, случай 2.
+
+**Каталог:** `src/main/java/com/example/vtcourse/t03/tariffs`
+
+**Класс решения:** `tariffs/service/T03TariffService.java`, пакет `com.example.vtcourse.t03.tariffs.service`. Заполните метод `rate`. Класс уже создан, внутри стоит `Todo.task("03.2")`.
+
+**Тест:** `src/test/java/com/example/vtcourse/t03/tariffs/T03TariffTest.java`
+
+**Готовые классы этой задачи** (менять не нужно):
+
+- `tariffs/client/TariffClient.java` — клиент сервиса тарифов.
+  - `fetchRates()` — запрашивает тарифы по сети, блокирует поток на 300 мс и возвращает `Map<String, Integer>`: план, например `"standard"`, и цену доставки в рублях.
 
 **Ситуация:**
 
@@ -106,7 +171,7 @@
 
 **Что сделать:**
 
-`rate(String plan)` — вернуть цену доставки по плану.
+В классе `T03TariffService` заполните метод `rate(String plan)` — вернуть цену доставки по плану. Поле `client` уже внедрено в конструкторе.
 
 1. При первом вызове загрузить тарифы через `client.fetchRates()` и сохранить их в объекте `T03TariffService`.
 2. Если 50 первых заказов пришли одновременно, тарифы запрашиваются по сети только один раз. Остальные виртуальные потоки ждут, пока первый загрузит тарифы.
@@ -127,8 +192,26 @@
 | Сценарий | Результат |
 |---|---|
 | 50 вызовов `rate("standard")` одновременно | все получили 100, `fetchRates()` вызван один раз |
-| те же 50 вызовов | JFR не записал ни одного события `jdk.VirtualThreadPinned` |
+| те же 50 вызовов | **JFR** (`Java Flight Recorder`) не записал ни одного события `jdk.VirtualThreadPinned` |
 | `rate("standard")`, затем `rate("premium")` | 250 быстрее 50 мс, `fetchRates()` вызван один раз |
+
+**Как посмотреть запись этого теста.** Сценарий «50 вызовов `rate("standard")`» пишет **JFR** (`Java Flight Recorder`) метод `firstCheckouts` класса `T03TariffTest`. Файл после прогона: `virtual-threads-study/build/pinned-events.jfr`. Общие шаги — в [Как посмотреть запись JFR текущего теста](#как-посмотреть-запись-jfr-текущего-теста).
+
+В IntelliJ откройте `src/test/java/com/example/vtcourse/t03/tariffs/T03TariffTest.java` и нажмите зелёную стрелку слева от метода `firstCheckouts`.
+
+В Git Bash сначала прогон, затем печать той же записи:
+
+```bash
+
+cd /d/Project_infra/greeting-service-infra/virtual-threads-study
+./gradlew test --tests "com.example.vtcourse.t03.tariffs.T03TariffTest.firstCheckouts"
+```
+
+```bash
+
+cd /d/Project_infra/greeting-service-infra/virtual-threads-study
+"/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jfr" print --events jdk.VirtualThreadPinned --stack-depth 12 build/pinned-events.jfr
+```
 
 Решение со `static`-блоком тест поймает. В событии будет та же причина, что в конспекте: `VM call to …<clinit> on stack`.
 
@@ -137,6 +220,18 @@
 ## Задача 3. Единственный принтер чеков
 
 **Раздел конспекта:** 3. synchronized или ReentrantLock.
+
+**Каталог:** `src/main/java/com/example/vtcourse/t03/printer`
+
+**Класс решения:** `printer/service/T03PrinterTasks.java`, пакет `com.example.vtcourse.t03.printer.service`. Заполните метод `printReceipt`. Класс уже создан, внутри стоит `Todo.task("03.3")`.
+
+**Тест:** `src/test/java/com/example/vtcourse/t03/printer/T03PrintReceiptTest.java`
+
+**Готовые классы этой задачи** (менять не нужно):
+
+- `printer/domain/ReceiptPrinter.java` — единственный принтер чеков на кассе.
+  - `print(receiptId)` — печатает чек, блокирует поток на 300 мс. Две печати одновременно портят оба чека.
+  - Чек с номером на `JAM`, например `JAM-1`, зажёвывает бумагу: `print` бросает `IllegalStateException`.
 
 **Ситуация:**
 
@@ -148,7 +243,7 @@
 
 **Что сделать:**
 
-`printReceipt(String receiptId)` — напечатать чек.
+В классе `T03PrinterTasks` заполните метод `printReceipt(String receiptId)` — напечатать чек. Поле `printer` уже внедрено в конструкторе.
 
 1. Принтер свободен или освободился за 100 мс: напечатать и вернуть `"напечатан: <id>"`.
 2. Принтер занят дольше: не печатать и вернуть `"принтер занят: <id>"`.
@@ -171,11 +266,26 @@
 
 Если `unlock()` не стоит в `finally`, после замятия блокировка останется у завершившегося виртуального потока. Тогда `C-1` получит `принтер занят: C-1`.
 
+Эта задача не пишет файл `pinned-events.jfr`. Запись **JFR** (`Java Flight Recorder`) появляется у задач 1 и 2. Как её смотреть — в [Как посмотреть запись JFR текущего теста](#как-посмотреть-запись-jfr-текущего-теста).
+
 ---
 
 ## Задача 4. Подтверждение заказа и письмо клиенту
 
 **Раздел конспекта:** 3. synchronized или ReentrantLock, правило о размере блокировки.
+
+**Каталог:** `src/main/java/com/example/vtcourse/t03/confirmation`
+
+**Класс решения:** `confirmation/service/T03OrderConfirmation.java`, пакет `com.example.vtcourse.t03.confirmation.service`. Заполните метод `confirm`. Класс уже создан, внутри стоит `Todo.task("03.4")`. Поле `lastNumber` уже есть в классе.
+
+**Тест:** `src/test/java/com/example/vtcourse/t03/confirmation/T03ConfirmOrderTest.java`
+
+**Готовые классы этой задачи** (менять не нужно):
+
+- `confirmation/journal/OrderJournal.java` — журнал подтверждённых заказов в файле.
+  - `append(line)` — дописывает строку, блокирует поток на 5 мс.
+- `confirmation/mail/MailSender.java` — отправка писем клиентам по SMTP (Simple Mail Transfer Protocol).
+  - `send(orderId, confirmationNumber)` — отправляет письмо, блокирует поток на 300 мс. Почтовый сервер принимает много писем одновременно.
 
 **Ситуация:**
 
@@ -187,7 +297,7 @@
 
 **Что сделать:**
 
-`confirm(String orderId)` — подтвердить заказ и вернуть номер подтверждения.
+В классе `T03OrderConfirmation` заполните метод `confirm(String orderId)` — подтвердить заказ и вернуть номер подтверждения. Поля `journal`, `mail` и `lastNumber` уже есть в классе.
 
 1. Выдать следующий номер. Поле `lastNumber` хранит последний выданный номер.
 2. Записать в журнал `"<номер>: <orderId>"`, например `"7: order-12"`.
@@ -210,12 +320,16 @@
 | те же 50 заказов | в журнале номера 1, 2, … 50 по порядку, в журнал одновременно пишет один виртуальный поток |
 | те же 50 заказов | 50 писем, одновременно отправлялось больше одного, всё вместе быстрее 3 секунд |
 
+Эта задача не пишет файл `pinned-events.jfr`. Запись **JFR** (`Java Flight Recorder`) появляется у задач 1 и 2. Как её смотреть — в [Как посмотреть запись JFR текущего теста](#как-посмотреть-запись-jfr-текущего-теста).
+
 ---
 
 ## Проверка
 
 ```bash
 
-cd /mnt/d/Project_infra/greeting-service-infra/virtual-threads-study
+cd /d/Project_infra/greeting-service-infra/virtual-threads-study
 ./gradlew test --tests "com.example.vtcourse.t03.*"
 ```
+
+Эта команда гоняет все тесты темы. Файл `build/pinned-events.jfr` после неё принадлежит последнему тесту с `PinnedEvents`, а не «всей теме». Чтобы увидеть запись конкретного сценария, запускайте метод из раздела задачи и сразу печатайте файл, как в [Как посмотреть запись JFR текущего теста](#как-посмотреть-запись-jfr-текущего-теста).

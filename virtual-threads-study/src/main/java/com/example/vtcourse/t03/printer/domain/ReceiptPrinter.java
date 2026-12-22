@@ -1,4 +1,4 @@
-package com.example.vtcourse.t03;
+package com.example.vtcourse.t03.printer.domain;
 
 import com.example.vtcourse.common.CallStats;
 import com.example.vtcourse.common.Slow;

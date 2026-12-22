@@ -42,6 +42,7 @@ public class DataSourceProbeConfig {
      */
     @PostConstruct
     void verifyPostgres() throws Exception {
+
         try (Connection connection = dataSource.getConnection()) {
             DatabaseMetaData meta = connection.getMetaData();
             BeanSteps.commit("dataSourceProbeConfig", getClass(), "postConstruct",
