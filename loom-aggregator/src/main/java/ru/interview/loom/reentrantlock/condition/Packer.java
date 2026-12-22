@@ -3,9 +3,9 @@ package ru.interview.loom.reentrantlock.condition;
 import java.util.concurrent.CountDownLatch;
 
 /**
- * Задача для потока: забрать заказ из очереди orders, 300 мс упаковать его и взять следующий.
- * Метод {@code main} класса {@code PackingDemo} создаёт поток и передаёт ему этот объект.
- * Работает, пока смену не закончат вызовом {@code interrupt()}.
+ * Задача для потока: забрать заказ из очереди orders, упаковать его и взять следующий.
+ * Метод main класса PackingDemo создаёт поток и передаёт ему этот объект.
+ * Цикл while (true) сам не заканчивается. Метод interrupt прерывает ожидание следующего заказа.
  */
 public class Packer implements Runnable {
 
@@ -24,18 +24,24 @@ public class Packer implements Runnable {
     public void run() {
         try {
             while (true) {
-                // если orders пуста, take вызывает notEmpty.await() и ждёт, пока put положит заказ
+                /**
+                 * Если очередь orders пуста, метод take помещает поток в очередь объекта из поля orderWaitQueue.
+                 */
                 String orderId = table.take();
 
-                // упаковка коробки
+                /**
+                 * Упаковать заказ. Поток в эти 300 мс не держит lock.
+                 */
                 Thread.sleep(PACKING_MILLIS);
                 PackingLog.log("упаковал " + orderId);
 
-                // отмечаем ещё один упакованный заказ
+                /**
+                 * Сообщаем барьеру packed: этот заказ уже упакован.
+                 */
                 packed.countDown();
             }
         } catch (InterruptedException interruption) {
-            PackingLog.log("смена закончилась");
+            PackingLog.log("ожидание следующего заказа прервано");
         }
     }
 }

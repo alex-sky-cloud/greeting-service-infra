@@ -22,7 +22,7 @@ public class OfferDemo {
     public boolean offer(String orderId) {
         lock.lock();
         try {
-            // очередь orders заполнена: сразу выходим с false, поток не ждёт
+            /** Очередь orders заполнена: сразу выходим с false, поток не ждёт. */
             if (orders.size() == CAPACITY) {
                 System.out.println("offer " + orderId + ": очередь orders заполнена, return false");
                 return false;
@@ -32,7 +32,7 @@ public class OfferDemo {
             System.out.println("offer " + orderId + ": положил, в очереди orders " + orders.size() + ", return true");
             return true;
         } finally {
-            // finally выполняется после вычисления значения return, но до выхода из метода
+            /** finally выполняется после вычисления значения return, но до выхода из метода. */
             lock.unlock();
             System.out.println("offer " + orderId + ": finally выполнил unlock");
         }

@@ -13,60 +13,78 @@ public class PackingTable {
 
     private final ReentrantLock lock = new ReentrantLock();
 
-    /** Данное поле предназначено для ожидания, пока в очереди orders появится заказ. */
-    private final Condition notEmpty = lock.newCondition();
+    /** Данное поле — очередь потоков, которые ждут появления заказа в очереди orders. */
+    private final Condition orderWaitQueue = lock.newCondition();
 
-    /** Данное поле предназначено для ожидания, пока в очереди orders освободится место. */
-    private final Condition notFull = lock.newCondition();
+    /** Данное поле — очередь потоков, которые ждут свободное место в очереди orders. */
+    private final Condition spaceWaitQueue = lock.newCondition();
 
     private final Deque<String> orders = new ArrayDeque<>();
 
-    // маскимальная емкость очереди заказов - orders
+    /** Наибольшее число заказов, которое может лежать в очереди orders. */
     private final int capacity;
 
     public PackingTable(int capacity) {
         this.capacity = capacity;
     }
 
-    /** Добавляет заказ в очередь orders. Если очередь заполнена, ждёт notFull. */
+    /** Добавляет заказ в очередь orders. Если очередь заполнена, поток ждёт в очереди объекта из поля spaceWaitQueue. */
     public void put(String orderId) throws InterruptedException {
         lock.lock();
         try {
-            // в orders уже capacity заказов, свободного места нет
+            /**
+             * Цикл проверяет, заполнена ли очередь orders до предела поля capacity.
+             */
             while (orders.size() == capacity) {
-                PackingLog.log("очередь orders заполнена, " + orderId + " ждёт: вызываю notFull.await()");
+                PackingLog.log("очередь orders заполнена, " + orderId + " ждёт: вызываю spaceWaitQueue.await()");
 
-                // ждём notFull: take заберёт заказ, освободит место и вызовет signal
-                notFull.await();
+                /**
+                 * Поток, который взял lock, встаёт в очередь объекта из поля spaceWaitQueue.
+                 * Эта очередь хранит потоки, которые ждут свободное место в очереди orders.
+                 */
+                spaceWaitQueue.await();
             }
 
             orders.addLast(orderId);
-            PackingLog.log("добавил " + orderId + " в orders, размер " + orders.size() + ": вызываю notEmpty.signal()");
+            PackingLog.log("добавил " + orderId + " в orders, размер " + orders.size() + ": вызываю orderWaitQueue.signal()");
 
-            // в orders появился заказ: будим поток, который в take ждал notEmpty
-            notEmpty.signal();
+            /**
+             * В очереди orders появился элемент (заказ).
+             * Будим поток из очереди объекта из поля orderWaitQueue.
+             * Этот поток в методе take попытается взять lock, чтобы забрать из очереди orders появившийся элемент (заказ).
+             */
+            orderWaitQueue.signal();
         } finally {
             lock.unlock();
         }
     }
 
-    /** Забирает первый заказ из очереди orders. Если очередь пуста, ждёт notEmpty. */
+    /** Забирает первый заказ из очереди orders. Если очередь пуста, поток ждёт в очереди объекта из поля orderWaitQueue. */
     public String take() throws InterruptedException {
         lock.lock();
         try {
-            // в orders нет заказов, забирать нечего
+            /**
+             * Цикл проверяет, пуста ли очередь orders.
+             */
             while (orders.isEmpty()) {
-                PackingLog.log("очередь orders пуста: вызываю notEmpty.await()");
+                PackingLog.log("очередь orders пуста: вызываю orderWaitQueue.await()");
 
-                // ждём notEmpty: put положит заказ и вызовет signal
-                notEmpty.await();
+                /**
+                 * Поток, который взял lock, встаёт в очередь объекта из поля orderWaitQueue.
+                 * Эта очередь хранит потоки, которые ждут появления заказа в очереди orders.
+                 */
+                orderWaitQueue.await();
             }
 
             String orderId = orders.removeFirst();
-            PackingLog.log("взял " + orderId + " из orders, размер " + orders.size() + ": вызываю notFull.signal()");
+            PackingLog.log("взял " + orderId + " из orders, размер " + orders.size() + ": вызываю spaceWaitQueue.signal()");
 
-            // в orders освободилось место: будим поток, который в put ждал notFull
-            notFull.signal();
+            /**
+             * В очереди orders освободилось место.
+             * Будим поток из очереди объекта из поля spaceWaitQueue.
+             * Этот поток в методе put попытается взять lock, чтобы положить в очередь orders свой элемент (заказ).
+             */
+            spaceWaitQueue.signal();
 
             return orderId;
         } finally {
@@ -74,11 +92,31 @@ public class PackingTable {
         }
     }
 
-    /** Сколько потоков ждут заказ в notEmpty: они вызвали await, потому что orders была пуста. */
+    /**
+     * Возвращает оценку, сколько потоков сейчас припаркованы в очереди объекта из поля {@code orderWaitQueue}.
+     *
+     * <p>Стол упаковки кладёт и забирает заказы без этого метода. Метод {@code packersWaiting}
+     * нужен, чтобы снаружи увидеть состояние очереди ожидания, а не чтобы положить или забрать заказ.
+     *
+     * <p>Поток попадает в эту очередь, когда вызывает метод {@code take}, видит пустую очередь {@code orders}
+     * и вызывает {@code await}. Для виртуального потока сон в {@code await} — это {@code park}.
+     *
+     * <p>Имя {@code packersWaiting} в этом примере указывает на потоки с задачей {@code Packer}:
+     * забрать заказ из очереди {@code orders}, упаковать его и взять следующий.
+     *
+     * <p>Число приблизительное и служит только верхней границей: поток может выйти из ожидания
+     * из-за {@code interrupt} или таймаута. По этому числу нельзя решать, класть заказ в очередь {@code orders} или нет.
+     *
+     * <p>Метод сначала берёт {@code lock}, потому что {@code getWaitQueueLength} можно вызывать
+     * только пока поток держит этот {@code lock}. Затем метод спрашивает у {@code lock},
+     * сколько потоков ждут у объекта из поля {@code orderWaitQueue}.
+     *
+     * @return оценка числа потоков в очереди объекта из поля {@code orderWaitQueue}
+     */
     public int packersWaiting() {
         lock.lock();
         try {
-            return lock.getWaitQueueLength(notEmpty);
+            return lock.getWaitQueueLength(orderWaitQueue);
         } finally {
             lock.unlock();
         }

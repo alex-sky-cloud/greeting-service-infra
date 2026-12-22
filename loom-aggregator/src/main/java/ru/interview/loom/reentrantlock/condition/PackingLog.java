@@ -13,7 +13,7 @@ public final class PackingLog {
     }
 
     public static void log(String text) {
-        // миллисекунды от старта примера
+        /** Миллисекунды от старта примера. */
         long elapsedMillis = (System.nanoTime() - START_NANOS) / NANOS_IN_MILLI;
 
         System.out.printf("[%4d мс] %-10s | %s%n", elapsedMillis, Thread.currentThread().getName(), text);
