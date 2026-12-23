@@ -25,6 +25,7 @@
     - [Тема 03. Блокировки и pinning](#тема-03-блокировки-и-pinning)
     - [Тема 04. ScopedValue](#тема-04-scopedvalue)
     - [Тема 05. Structured Concurrency](#тема-05-structured-concurrency)
+    - [Тема 06. Платежи клиента строго по очереди](#тема-06-платежи-клиента-строго-по-очереди)
 - [Текущий прогресс](#текущий-прогресс)
 - [Как напоминать в чате](#как-напоминать-в-чате)
 
@@ -32,7 +33,7 @@
 
 ## Граница курса
 
-Пять тем: всё, что спрашивают на собеседовании о виртуальных потоках, и всё, что нужно, чтобы применять их в коде сервиса.
+Шесть тем: всё, что спрашивают на собеседовании о виртуальных потоках, и схема «очередь на клиента», которая часто нужна в сервисе.
 
 Курс описывает **JDK 27** (GA 15 сентября 2026) — последний стабильный релиз. Поведение старых версий не разбирается: если в JDK 27 ограничение снято, курс говорит, что его нет, и не учит обходным приёмам.
 
@@ -65,7 +66,8 @@
 - объяснить, что такое pinning, что закрепляет поток в JDK 27, а что уже нет, и как это найти;
 - выбрать между `synchronized` и `ReentrantLock` по возможностям, а не по мифам;
 - передать контекст запроса через `ScopedValue` вместо `ThreadLocal`;
-- запустить подзадачи в `StructuredTaskScope` так, чтобы сбой отменял остальные и ни один поток не утекал.
+- запустить подзадачи в `StructuredTaskScope` так, чтобы сбой отменял остальные и ни один поток не утекал;
+- отличить `newVirtualThreadPerTaskExecutor` от `newSingleThreadExecutor` и провести платежи одного клиента строго по порядку.
 
 ---
 
@@ -140,13 +142,15 @@ virtual-threads-study/
 │   ├── 04-scoped-values-tasks.md
 │   ├── 05-structured-concurrency.md
 │   ├── 05-structured-concurrency-tasks.md
+│   ├── 06-ordered-payments.md
+│   ├── 06-ordered-payments-tasks.md
 │   └── images/                                 ← рисунки: NN-<name>.puml и готовые NN-<name>.png
 ├── src/main/java/com/example/vtcourse/
 │   ├── common/        ← Todo, счётчики вызовов, контекст запроса
-│   └── t01/ … t05/    ← заготовки задач и готовые «внешние системы»
+│   └── t01/ … t06/    ← заготовки задач и готовые «внешние системы»
 └── src/test/java/com/example/vtcourse/
     ├── common/        ← замер времени, запись JFR-событий pinning
-    └── t01/ … t05/    ← проверочные тесты, один тестовый класс на задачу
+    └── t01/ … t06/    ← проверочные тесты, один тестовый класс на задачу
 ```
 
 Каждый тип — в своём файле. Вложенных классов и интерфейсов в проекте нет.
@@ -162,6 +166,7 @@ virtual-threads-study/
 | 03.4 | `t03/confirmation/service/T03OrderConfirmation` | `T03ConfirmOrderTest` |
 | 04.1, 04.2 | `t04/T04RequestTasks` | `T04HandleTest`, `T04CloseDayTest` |
 | 05.1–05.3 | `t05/T05StructuredTasks` | `T05CardTest`, `T05FastestRateTest`, `T05DashboardTest` |
+| 06.1, 06.2 | `t06/service/T06ClientQueues` | `T06OrderPerClientTest`, `T06ParallelClientsTest` |
 
 | Файл | Содержание |
 |---|---|
@@ -397,6 +402,22 @@ RU:
 
 Практика: карточка клиента «всё или ничего»; курс с самого быстрого зеркала; панель оператора за 300 мс.
 
+### Тема 06. Платежи клиента строго по очереди
+
+Что спрашивают: чем `newVirtualThreadPerTaskExecutor` отличается от `newSingleThreadExecutor`; почему поток на каждый платёж и справедливый **lock** не дают порядок; как у каждого клиента сделать свою очередь с одним виртуальным потоком.
+
+- Источник: https://docs.oracle.com/en/java/javase/27/docs/api/java.base/java/util/concurrent/Executors.html#newSingleThreadExecutor(java.util.concurrent.ThreadFactory)
+
+> Creates an Executor that uses a single worker thread operating off an unbounded queue, and uses the provided ThreadFactory to create a new thread when needed. Tasks are guaranteed to execute sequentially, and no more than one task will be active at any given time.
+
+RU:
+
+> Создаёт исполнитель с одним рабочим потоком и неограниченной очередью. Задачи выполняются строго по одной.
+
+Теория: [06-ordered-payments.md](06-ordered-payments.md). Практика: [06-ordered-payments-tasks.md](06-ordered-payments-tasks.md).
+
+Практика: очередь платежей на клиента; имена `client-<имя>` и параллельность разных клиентов.
+
 ---
 
 ## Текущий прогресс
@@ -408,6 +429,7 @@ RU:
 | 03 | Блокировки и pinning | ✅ | ⬜ | ⬜ | не начата |
 | 04 | ScopedValue | ✅ | ⬜ | ⬜ | не начата |
 | 05 | Structured Concurrency | ✅ | ⬜ | ⬜ | не начата |
+| 06 | Платежи клиента строго по очереди | ✅ | ⬜ | ⬜ | не начата |
 
 **Легенда:** ⬜ — не пройдено · ✅ — готово или пройдено. В столбце «Теория» ✅ значит, что файл теории написан.
 

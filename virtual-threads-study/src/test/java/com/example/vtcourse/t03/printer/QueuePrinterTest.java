@@ -21,7 +21,9 @@ class QueuePrinterTest {
         ReceiptPrinter printer = new ReceiptPrinter();
 
         try (QueuePrinter queuePrinter = new QueuePrinter(printer);
-             ExecutorService clients = Executors.newVirtualThreadPerTaskExecutor()) {
+             ExecutorService clients = Executors.newSingleThreadExecutor(
+                     Thread.ofVirtual().name("cash-", 1).factory())) {
+            queuePrinter.start();
             clients.execute(() -> queuePrinter.printReceipt("Q-1"));
             clients.execute(() -> queuePrinter.printReceipt("Q-2"));
             clients.execute(() -> queuePrinter.printReceipt("Q-3"));

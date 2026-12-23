@@ -17,7 +17,7 @@ import java.util.concurrent.ThreadFactory;
  * <ul>
  *     <li>клиенты не ждут печать: метод {@link #printReceipt} сразу возвращается;</li>
  *     <li>очередь буферизует задания, поэтому чеки не теряются;</li>
- *     <li>конструктор создаёт {@code Executors.newThreadPerTaskExecutor} с фабрикой {@code printer-N} и сабмитит {@link #printFromQueue};</li>
+ *     <li>метод {@link #start} создаёт {@code Executors.newThreadPerTaskExecutor} с фабрикой {@code printer-N} и запускает {@link #printFromQueue};</li>
  *     <li>воркер в цикле забирает задание через {@code take} и печатает.</li>
  * </ul>
  */
@@ -29,17 +29,23 @@ public class QueuePrinter implements AutoCloseable {
 
     private final ReceiptPrinter printer;
 
-    private final ExecutorService executor;
+    private ExecutorService executor;
 
     /**
-     * Создаёт очередь печати и {@code ExecutorService} через {@code newThreadPerTaskExecutor}.
-     * Фабрика {@code Thread.ofVirtual().name("printer-", 1)} даёт потокам имена {@code printer-1}, {@code printer-2}, …
-     * Сразу сабмитит {@link #printFromQueue} как задачу-воркер.
+     * Сохраняет принтер чеков. Воркер и {@code ExecutorService} ещё не запускаются.
      *
      * @param printer единственный принтер чеков на кассе
      */
     public QueuePrinter(ReceiptPrinter printer) {
         this.printer = printer;
+    }
+
+    /**
+     * Создаёт {@code ExecutorService} через {@code newThreadPerTaskExecutor}.
+     * Фабрика {@code Thread.ofVirtual().name("printer-", 1)} даёт потокам имена {@code printer-1}, {@code printer-2}, …
+     * Запускает {@link #printFromQueue} как задачу-воркер.
+     */
+    public void start() {
         ThreadFactory printerThreads = Thread.ofVirtual().name("printer-", 1).factory();
         this.executor = Executors.newThreadPerTaskExecutor(printerThreads);
         this.executor.execute(this::printFromQueue);
@@ -95,7 +101,9 @@ public class QueuePrinter implements AutoCloseable {
     @Override
     public void close() {
         jobs.add(STOP_SIGNAL);
-        executor.close();
+        if (executor != null) {
+            executor.close();
+        }
     }
 
     /**
@@ -108,6 +116,7 @@ public class QueuePrinter implements AutoCloseable {
         ReceiptPrinter printer = new ReceiptPrinter();
 
         try (QueuePrinter queuePrinter = new QueuePrinter(printer)) {
+            queuePrinter.start();
             queuePrinter.printReceipt("A-1");
             queuePrinter.printReceipt("A-2");
             queuePrinter.printReceipt("A-3");
