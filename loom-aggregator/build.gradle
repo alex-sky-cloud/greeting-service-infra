@@ -23,6 +23,7 @@ dependencies {
     // Для виртуальных потоков зависимостей не нужно: это часть JDK
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-restclient'
+    implementation 'com.h2database:h2'
     // Метаданные для подсказок IntelliJ по ключам aggregator.* и stub.* в application.yaml
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
@@ -75,6 +76,13 @@ tasks.withType(JavaExec).configureEach {
             '-Dfile.encoding=UTF-8',
             '-Dstdout.encoding=UTF-8',
             '-Dstderr.encoding=UTF-8'
+}
+
+tasks.register('carShopDemo', JavaExec) {
+    group = 'application'
+    description = 'Покупка Ferrari/Jaguar: два Condition и return остатка'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'ru.interview.loom.reentrantlock.condition.CarShopDemo'
 }
 
 tasks.named('javadoc') {
