@@ -26,6 +26,7 @@ class Lesson03ExamplesTest {
 
         // Отправляем 10 000 задач в цикле, каждая спит секунду и увеличивает счётчик
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+
             for (int index = 0; index < 10_000; index++) {
                 executor.submit(() -> {
                     Thread.sleep(Duration.ofSeconds(1));

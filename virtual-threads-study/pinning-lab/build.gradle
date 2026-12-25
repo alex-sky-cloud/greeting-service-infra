@@ -1,0 +1,55 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.0.5'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.example'
+version = '0.0.1-SNAPSHOT'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(27)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 27
+}
+
+// Два carrier вместо числа ядер: так закреплённый carrier заметен на любой машине.
+def labJvmArgs = [
+        '--enable-native-access=ALL-UNNAMED',
+        '-Djdk.virtualThreadScheduler.parallelism=2',
+        '-Dfile.encoding=UTF-8',
+        '-Dstdout.encoding=UTF-8',
+        '-Dstderr.encoding=UTF-8'
+]
+
+// Флаг записи JFR для задач 03.5–03.8. Порог 10 мс отсекает закрепления короче миллисекунды,
+// которые дают Jackson и HttpClient при первой инициализации своих классов.
+def jfrFlag = '-XX:StartFlightRecording:filename=build/pin.jfr,dumponexit=true,jdk.VirtualThreadPinned#threshold=10ms'
+
+tasks.named('bootRun') {
+    jvmArgs labJvmArgs
+    // ./gradlew :pinning-lab:bootRun -Pjfr включает запись JFR.
+    if (project.hasProperty('jfr')) {
+        jvmArgs jfrFlag
+    }
+}
+
+bootJar {
+    archiveFileName = 'pinning-lab.jar'
+    manifest {
+        attributes 'Enable-Native-Access': 'ALL-UNNAMED'
+    }
+}

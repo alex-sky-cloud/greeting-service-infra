@@ -4,7 +4,7 @@
 
 Этот документ разбирает **Condition**: методы `await` и `signal`. Отдельно — покупка автомобиля: два **Condition**, **ReentrantLock** и `return` остатка на счёте.
 
-Рисунок к **Condition** лежит в этом файле.
+Рисунки к **Condition** и к покупке автомобиля лежат в этом файле.
 
 <a id="l0-oglavlenie"></a>
 
@@ -609,65 +609,417 @@ java -Dstdout.encoding=UTF-8 -cp out ru.interview.loom.reentrantlock.condition.P
 
 ## return остатка: склад и счёт
 
+### Задача
+
 Клиент хочет купить Ferrari или Jaguar. Перед списанием салон проверяет два условия.
 
 На складе должна быть выбранная модель. На счёте клиента должно хватить денег, чтобы баланс не ушёл в минус.
 
-Оба ожидания идут через **Condition**. Общие данные защищает `ReentrantLock`.
+`lock` защищает склад и счета от одновременного изменения. Однако `lock` не умеет ждать события «на складе появился Ferrari» и события «на счёт пришли деньги».
 
-Класс [`CarShop`](../src/main/java/ru/interview/loom/reentrantlock/condition/CarShop.java) держит **lock** и два объекта **Condition**.
+Поэтому салон создаёт два объекта **Condition**. Поток, которому не хватает автомобиля, спит в очереди одного **Condition**. Поток, которому не хватает денег, спит в очереди другого **Condition**. Метод `await` отпускает `lock`, и другой поток может положить автомобиль на склад или пополнить счёт.
 
-Поле `carInStock` — очередь потоков, которые ждут появления автомобиля на складе.
+В программе салон — это объект класса `CarShop`. Данные клиента читает внешняя система: отдельная база H2 в памяти, таблица `client`. Склад лежит во второй базе H2 в памяти, таблица `warehouse`. Docker не нужен.
 
-Поле `fundsOnAccount` — очередь потоков, которые ждут пополнения счёта.
+Стартовое содержимое таблиц такое.
 
-Данные клиента читает внешняя система: отдельная база H2 в памяти, таблица `client`.
+- Таблица `client`: строка Анны, `id` равен 1, баланс 100000. Строка Бориса, `id` равен 2, баланс 10000.
+- Таблица `warehouse`: Ferrari, количество 0, цена 80000. Jaguar, количество 1, цена 90000.
 
-Склад лежит во второй базе H2 в памяти, таблица `warehouse`. Docker не нужен.
+Класс `CarShop` — это не поток. **Поток** — отдельный объект.
 
-Метод `buy` после покупки возвращает остаток на счёте клиента. Это `return` после работы с **lock** и **Condition**.
+Метод `main` класса `CarShopDemo` создаёт **virtual thread** через `ExecutorService` и передаёт потоку задачу: вызвать `shop.buy(...)`. Задача здесь — лямбда, а не отдельный класс вроде `Packer`.
 
-Значение `return` вычисляется внутри `try`. Затем выполняется `finally` с `unlock`. Затем метод отдаёт остаток вызывающему коду.
+Имя потоку даёт фабрика `Thread.ofVirtual().name("buyer-", 1)`:
+
+- `buyer-1`, `buyer-2`;
+- имя видно в логе, чтобы понять, какой поток покупает;
+- каждый такой поток — **virtual thread**.
+
+Дальше в тексте поток называется по имени, которое ему дала фабрика.
+
+- Поток `buyer-1` покупает Ferrari для Анны: вызывает `shop.buy(1, "Ferrari")`.
+- Поток `buyer-2` покупает Jaguar для Бориса: вызывает `shop.buy(2, "Jaguar")`.
+- Поток `main` кладёт Ferrari на склад методом `restock` и пополняет счёт Бориса методом `deposit`.
+
+Когда номер потока не важен, пишется полностью: поток, который покупает автомобиль.
+
+Склад и счета общие для всех потоков. Поэтому их защищает один **lock**.
+
+Кроме защиты от одновременного изменения, потокам нужно ждать двух разных событий:
+
+- поток, который покупает автомобиль, ждёт события «на складе появилась выбранная модель»;
+- тот же поток, если модель уже есть, ждёт события «на счёте хватает денег».
+
+Для каждого события программа создаёт свой объект **Condition**.
+
+**Condition**
+
+> **Condition** — объект ожидания, связанный с **lock**.
+>
+> Его создаёт метод `lock.newCondition()`.
+>
+> У каждого объекта **Condition** есть своя очередь спящих потоков.
+>
+> Поток вызывает у **Condition** метод `await` и спит в очереди этого **Condition**, пока другой поток не вызовет у того же **Condition** метод `signal` или `signalAll`.
+
+Метод `buy` после покупки возвращает остаток на счёте клиента. Это `return` после работы с **lock** и **Condition**. Значение `return` вычисляется внутри `try`. Затем выполняется `finally` с `unlock`. Затем метод отдаёт остаток вызывающему коду.
+
+### Код
+
+Полный код примера лежит в папке [`reentrantlock/condition`](../src/main/java/ru/interview/loom/reentrantlock/condition/) проекта `loom-aggregator`.
+
+Ниже в блоках кода показаны только поля и методы, в которых работают **lock** и **Condition**. Остальной код смотрите в файлах по ссылкам.
+
+| Класс | Что описывает класс |
+|---|---|
+| [`CarShop`](../src/main/java/ru/interview/loom/reentrantlock/condition/CarShop.java) | Салон. Класс хранит `lock` и два **Condition**. Метод `buy` списывает автомобиль со склада и деньги со счёта, затем возвращает остаток. Поток, которому не хватает автомобиля, ждёт в очереди объекта из поля `carInStock`. Поток, которому не хватает денег, ждёт в очереди объекта из поля `fundsOnAccount`. Методы `restock` и `deposit` будят эти очереди. |
+| [`CarShopDemo`](../src/main/java/ru/interview/loom/reentrantlock/condition/CarShopDemo.java) | Запуск примера. Метод `main` создаёт салон и запускает **virtual threads**. Потоку `buyer-1` метод `main` передаёт покупку Ferrari для Анны. Потоку `buyer-2` метод `main` передаёт покупку Jaguar для Бориса. |
+
+#### Поля класса CarShop: один lock и два Condition
+
+Код из класса [`CarShop`](../src/main/java/ru/interview/loom/reentrantlock/condition/CarShop.java):
 
 ```java
+private final ReentrantLock lock = new ReentrantLock();
 
+/** Очередь потоков, которые ждут появления автомобиля на складе. */
+private final Condition carInStock = lock.newCondition();
+
+/** Очередь потоков, которые ждут, пока на счёте хватит денег. */
+private final Condition fundsOnAccount = lock.newCondition();
+
+private final Connection users;
+
+private final Connection shop;
+```
+
+Что хранит каждое поле.
+
+- `users` — поле класса `CarShop`, соединение JDBC с базой H2 в памяти `jdbc:h2:mem:users`.
+  - В этой базе лежит таблица `client`: имя и баланс.
+  - Для Анны баланс сначала равен 100000. Для Бориса баланс сначала равен 10000.
+- `shop` — поле класса `CarShop`, соединение JDBC с другой базой H2 в памяти `jdbc:h2:mem:shop`.
+  - В этой базе лежит таблица `warehouse`: модель, количество и цена.
+  - Ferrari сначала 0 штук по цене 80000. Jaguar сначала 1 штука по цене 90000.
+- `lock` — поле класса `CarShop`, объект `ReentrantLock`.
+  - `lock` защищает склад и счета: в каждый момент их меняет только один поток.
+  - У `lock` есть своя очередь. В ней спят потоки, которые вызвали `lock.lock()`, пока `lock` держал другой поток.
+- `carInStock` — поле класса `CarShop`.
+  - Тип поля — `Condition`. В поле лежит объект **Condition**, который создал вызов `lock.newCondition()`.
+  - Данное поле — очередь потоков, которые ждут появления автомобиля на складе.
+- `fundsOnAccount` — поле класса `CarShop`.
+  - Тип поля — `Condition`. В поле лежит объект **Condition**, который создал вызов `lock.newCondition()`.
+  - Данное поле — очередь потоков, которые ждут, пока на счёте хватит денег.
+
+Дальше в методах `buy`, `restock` и `deposit` имена `carInStock` и `fundsOnAccount` — это те же поля класса `CarShop`. Описание каждого поля смотрите в этом списке.
+
+Оба **Condition** создаёт метод `newCondition()` одного и того же объекта `lock`. Однако каждый вызов `lock.newCondition()` создаёт новый объект. Поэтому поле `carInStock` и поле `fundsOnAccount` хранят два разных объекта, и у каждого из них своя очередь спящих потоков.
+
+Общее у поля `carInStock` и поля `fundsOnAccount` одно: оба объекта связаны с одним `lock`. Поэтому метод `await` у поля `carInStock` и метод `await` у поля `fundsOnAccount` отпускают именно этот `lock`.
+
+Итого у салона три очереди потоков: очередь `lock`, очередь поля `carInStock` и очередь поля `fundsOnAccount`.
+
+#### Метод buy: поток покупает автомобиль и возвращает остаток
+
+Код из класса [`CarShop`](../src/main/java/ru/interview/loom/reentrantlock/condition/CarShop.java):
+
+```java
 public long buy(long clientId, String model) throws InterruptedException {
     lock.lock();
     try {
+        /**
+         * Цикл проверяет, есть ли выбранная модель на складе.
+         */
         while (quantity(model) == 0) {
+            System.out.println(threadName() + " " + model + " нет на складе: await carInStock");
+
+            /**
+             * Поток, который взял lock, встаёт в очередь объекта из поля carInStock.
+             * Эта очередь хранит потоки, которые ждут появления автомобиля на складе.
+             */
             carInStock.await();
         }
 
         long price = priceOf(model);
 
+        /**
+         * Цикл проверяет, хватает ли денег на счёте клиента.
+         */
         while (balance(clientId) < price) {
+            System.out.println(threadName() + " клиент " + clientId + " ждёт деньги: await fundsOnAccount");
+
+            /**
+             * Поток, который взял lock, встаёт в очередь объекта из поля fundsOnAccount.
+             * Эта очередь хранит потоки, которые ждут пополнения счёта.
+             */
             fundsOnAccount.await();
         }
 
         takeOne(model);
         long remaining = debit(clientId, price);
+        System.out.println(threadName() + " купил " + model + ", остаток " + remaining);
+
+        /**
+         * Остаток вычисляется внутри try.
+         * Блок finally отпускает lock до того, как вызывающий код получит return.
+         */
         return remaining;
+    } catch (SQLException exception) {
+        throw new IllegalStateException(exception);
     } finally {
         lock.unlock();
     }
 }
 ```
 
-Цикл `while` по складу отпускает **lock** через `await` у поля `carInStock`. Другой поток может вызвать `restock` и разбудить очередь через `signalAll`.
+Класс `CarShopDemo` сам метод `buy` не вызывает из своего тела как обычный вызов. Поток, которому метод `main` передал лямбду `() -> shop.buy(...)`, вызывает метод `buy`. Параметр `clientId` — номер клиента, например 1 для Анны. Параметр `model` — название модели, например `"Ferrari"`.
 
-Цикл `while` по балансу отпускает **lock** через `await` у поля `fundsOnAccount`. Другой поток может вызвать `deposit` и разбудить очередь через `signalAll`.
+**Строка `lock.lock()`.**
 
-Запуск — класс [`CarShopDemo`](../src/main/java/ru/interview/loom/reentrantlock/condition/CarShopDemo.java).
+Допустим, в метод `buy` одновременно вошли поток `buyer-1` и поток `buyer-2`.
 
-Анна хочет Ferrari. Ferrari на складе нет. Её поток ждёт на `carInStock`.
+1. Первый поток, например `buyer-1`, вызывает `lock.lock()` и берёт `lock`.
+2. Поток `buyer-2` тоже вызывает `lock.lock()`. Однако `lock` уже держит поток `buyer-1`. Поэтому метод `lock()` не возвращает управление потоку `buyer-2`. Поток `buyer-2` встаёт в очередь `lock` и засыпает.
+3. Спящий поток не перескакивает строку `lock.lock()` и не уходит выполнять другие методы. Поток выполняет команды строго по порядку. Следующая команда для него — вход в блок `try`, и поток доберётся до неё только после того, как получит `lock`.
+4. Методы `restock` и `deposit` берут тот же `lock`. Поэтому поток `main`, который в это время вызвал `restock`, тоже встаёт в очередь `lock` и ждёт.
 
-Борис хочет Jaguar. Jaguar на складе есть, но на счёте 10000 при цене 90000. Его поток ждёт на `fundsOnAccount`.
+Значит, в блок `try` заходит только поток, который взял `lock`. Пока этот поток не вызовет `unlock` или `await`, ни один другой поток не выполняет код внутри `buy`, `restock` и `deposit`.
 
-Потом салон кладёт Ferrari на склад. Анна покупает и получает остаток 20000.
+**Цикл `while (quantity(model) == 0)`.**
 
-Потом на счёт Бориса приходит 100000. Борис покупает Jaguar и получает остаток 20000.
+Цикл проверяет, есть ли выбранная модель на складе. Метод `quantity` читает столбец `quantity` таблицы `warehouse` для этой модели.
 
-Виртуальные потоки запускает `ExecutorService`: `Executors.newThreadPerTaskExecutor` и фабрика `Thread.ofVirtual()`.
+- Если на складе уже есть хотя бы один автомобиль этой модели, условие ложно. Поток, который взял `lock`, сразу переходит к строке `long price = priceOf(model)`.
+- Если на складе 0 автомобилей этой модели, покупать нечего. Поток, который взял `lock`, выполняет тело цикла: печатает сообщение в лог и вызывает `await` у поля `carInStock`.
+
+В примере поток `buyer-1` покупает Ferrari. Ferrari на складе 0. Поэтому поток `buyer-1` входит в тело цикла.
+
+**Строка `carInStock.await()`.**
+
+Имя `carInStock` здесь — поле класса `CarShop`. Описание поля смотрите выше. Тип поля — `Condition`. Это не отдельный тип данных с именем `carInStock`: тип — `Condition`, а объект **Condition** лежит в поле `carInStock`.
+
+Метод `await` помещает поток в очередь объекта из поля `carInStock`. Эта очередь хранит потоки, которые ждут появления автомобиля на складе. Метод `await` делает три действия.
+
+1. Метод `await` ставит поток, который покупает автомобиль, в очередь объекта из поля `carInStock`.
+2. Метод `await` отпускает `lock`. Поэтому поток `main` из очереди `lock` может взять `lock`, войти в метод `restock` и положить Ferrari на склад.
+3. Метод `await` усыпляет поток, который покупает автомобиль.
+
+Поток попал в очередь поля `carInStock`, потому что сам вызвал `await` у объекта из этого поля. Другого способа попасть в очередь поля `carInStock` нет.
+
+Поток `buyer-1` спит, пока поток `main` не вызовет `signalAll` у поля `carInStock` в методе `restock`. После этого поток `buyer-1` дожидается `lock`, выходит из `await` и снова проверяет условие цикла `while`.
+
+**Строка `long price = priceOf(model)`.**
+
+Поток, который взял `lock`, читает цену выбранной модели из таблицы `warehouse`. Для Ferrari цена равна 80000. Для Jaguar цена равна 90000.
+
+**Цикл `while (balance(clientId) < price)`.**
+
+Цикл проверяет, хватает ли денег на счёте клиента. Метод `balance` читает столбец `balance` таблицы `client` для этого `clientId`.
+
+- Если баланс не меньше цены, условие ложно. Поток, который взял `lock`, сразу переходит к строке `takeOne(model)`.
+- Если баланс меньше цены, списывать нельзя: иначе счёт уйдёт в минус. Поток, который взял `lock`, выполняет тело цикла: печатает сообщение в лог и вызывает `await` у поля `fundsOnAccount`.
+
+В примере поток `buyer-2` покупает Jaguar. Jaguar на складе есть, цена 90000, на счёте Бориса 10000. Поэтому поток `buyer-2` входит в тело цикла.
+
+**Строка `fundsOnAccount.await()`.**
+
+Имя `fundsOnAccount` здесь — поле класса `CarShop`. Описание поля смотрите выше. Тип поля — `Condition`. В поле лежит объект **Condition**. Метод `await` помещает поток в очередь этого объекта. Эта очередь хранит потоки, которые ждут пополнения счёта.
+
+Метод `await` ставит поток в очередь объекта из поля `fundsOnAccount`, отпускает `lock` и усыпляет поток. Поэтому поток `main` может взять `lock` и войти в метод `deposit`.
+
+Поток попал в очередь поля `fundsOnAccount`, потому что сам вызвал `await` у объекта из этого поля. Поток спит, пока поток `main` не вызовет `signalAll` у поля `fundsOnAccount` в методе `deposit`.
+
+**Строка `takeOne(model)`.**
+
+Поток, который взял `lock`, уменьшает количество выбранной модели в таблице `warehouse` на 1. Теперь на складе на один автомобиль меньше.
+
+**Строка `long remaining = debit(clientId, price)`.**
+
+Поток, который взял `lock`, вычитает цену из баланса клиента в таблице `client`. Метод `debit` затем снова читает баланс и возвращает остаток. Для Анны остаток равен `100000 - 80000 = 20000`. Для Бориса после пополнения остаток равен `110000 - 90000 = 20000`.
+
+**Строка `return remaining` внутри `try`.**
+
+Метод `buy` возвращает значение прямо из блока `try`. Блок `finally` при этом всё равно выполняется. Порядок такой.
+
+1. Поток, который покупает автомобиль, вычисляет значение для `return`, то есть остаток из переменной `remaining`.
+2. Поток выполняет блок `finally` и вызывает `lock.unlock()`.
+3. Только после этого метод `buy` возвращает остаток в лямбду, которую метод `main` передал в `submit`. Объект `Future` получает это число. Метод `annaRemaining.get()` в потоке `main` увидит остаток уже после того, как `lock` освобождён.
+
+Значит, вызывающий код получает остаток уже после того, как `lock` свободен. Печать `Anna остаток 20000` идёт без `lock`.
+
+**Блок `finally` и `lock.unlock()`.**
+
+Если внутри `try` возникло исключение, например `InterruptedException` из `await`, поток тоже выполняет `finally`. Метод `unlock` освобождает `lock`. Теперь первый поток из очереди `lock` просыпается и берёт `lock`.
+
+#### Метод restock: поток main кладёт автомобили на склад
+
+Код из класса [`CarShop`](../src/main/java/ru/interview/loom/reentrantlock/condition/CarShop.java):
+
+```java
+public void restock(String model, int count) {
+    lock.lock();
+    try {
+        addStock(model, count);
+        System.out.println(threadName() + " склад: +" + count + " " + model + ", signal carInStock");
+
+        /**
+         * На складе появились автомобили.
+         * Будим все потоки из очереди объекта из поля carInStock.
+         */
+        carInStock.signalAll();
+    } catch (SQLException exception) {
+        throw new IllegalStateException(exception);
+    } finally {
+        lock.unlock();
+    }
+}
+```
+
+Поток `main` вызывает `shop.restock("Ferrari", 1)`. Параметр `model` — название модели. Параметр `count` — сколько автомобилей положить на склад.
+
+**Строка `lock.lock()`.**
+
+Поток `main` берёт тот же `lock`, что и метод `buy`. Если `lock` держит другой поток, поток `main` встаёт в очередь `lock` и спит. В блок `try` заходит только поток, который взял `lock`.
+
+**Строка `addStock(model, count)`.**
+
+Поток `main` увеличивает количество выбранной модели в таблице `warehouse`. В примере количество Ferrari становится 1.
+
+**Строка `carInStock.signalAll()`.**
+
+Имя `carInStock` здесь — поле класса `CarShop`. Описание поля смотрите выше. Поток `main` только что положил автомобили на склад.
+
+Метод `signalAll` будит все потоки из очереди объекта из поля `carInStock`. Эти потоки раньше вошли в метод `buy`, увидели количество 0 и вызвали `await`. Теперь разбуженные потоки попытаются взять `lock`, чтобы снова проверить склад и купить автомобиль.
+
+Метод `signalAll` берёт из очереди объекта из поля `carInStock` все спящие потоки и переносит их в очередь `lock`. Если эта очередь пуста, метод `signalAll` ничего не делает.
+
+Поток `main` вызывает `signalAll` у поля `carInStock`, а не у поля `fundsOnAccount`. Вызов `signalAll` у поля `fundsOnAccount` перебирал бы только очередь объекта из поля `fundsOnAccount`, где спит поток `buyer-2`. Поток `buyer-1` из очереди объекта из поля `carInStock` такой вызов не разбудил бы.
+
+**Блок `finally` и `lock.unlock()`.**
+
+Метод `restock` ничего не возвращает (`void`). Поэтому поток `main` выполняет `finally` после `carInStock.signalAll()`. Метод `unlock` освобождает `lock`. Теперь первый поток из очереди `lock`, в примере поток `buyer-1`, просыпается и берёт `lock`.
+
+#### Метод deposit: поток main пополняет счёт
+
+Код из класса [`CarShop`](../src/main/java/ru/interview/loom/reentrantlock/condition/CarShop.java):
+
+```java
+public void deposit(long clientId, long amount) {
+    lock.lock();
+    try {
+        addBalance(clientId, amount);
+        System.out.println(threadName() + " счёт " + clientId + ": +" + amount + ", signal fundsOnAccount");
+
+        /**
+         * На счёте появились деньги.
+         * Будим все потоки из очереди объекта из поля fundsOnAccount.
+         */
+        fundsOnAccount.signalAll();
+    } catch (SQLException exception) {
+        throw new IllegalStateException(exception);
+    } finally {
+        lock.unlock();
+    }
+}
+```
+
+Поток `main` вызывает `shop.deposit(2, 100000)`. Параметр `clientId` равен 2, это Борис. Параметр `amount` — сумма пополнения, 100000.
+
+**Строка `addBalance(clientId, amount)`.**
+
+Поток `main` увеличивает баланс клиента в таблице `client`. В примере баланс Бориса становится `10000 + 100000 = 110000`.
+
+**Строка `fundsOnAccount.signalAll()`.**
+
+Имя `fundsOnAccount` здесь — поле класса `CarShop`. Описание поля смотрите выше. Поток `main` только что пополнил счёт.
+
+Метод `signalAll` будит все потоки из очереди объекта из поля `fundsOnAccount`. Эти потоки раньше вошли в метод `buy`, увидели баланс меньше цены и вызвали `await`. Теперь разбуженные потоки попытаются взять `lock`, чтобы снова проверить баланс и купить автомобиль.
+
+Метод `signalAll` берёт из очереди объекта из поля `fundsOnAccount` все спящие потоки и переносит их в очередь `lock`. Поток `main` вызывает `signalAll` у поля `fundsOnAccount`, а не у поля `carInStock`. Поток из очереди объекта из поля `carInStock` такой вызов не разбудил бы.
+
+После `unlock` первый поток из очереди `lock`, в примере поток `buyer-2`, берёт `lock`, выходит из `await` и снова проверяет цикл `while`.
+
+#### Как потоки попадают в очереди lock, carInStock и fundsOnAccount
+
+У салона три очереди. Имена `carInStock` и `fundsOnAccount` — поля класса `CarShop`. Описание полей смотрите выше. Поток попадает в каждую очередь только своим путём.
+
+| Очередь | Какой поток в ней спит | Почему поток туда попал | Кто переносит поток дальше |
+|---|---|---|---|
+| очередь `lock` | любой поток | Поток вызвал `lock.lock()`, когда `lock` держал другой поток. Или метод `signalAll` перенёс поток из очереди **Condition**. | Метод `unlock`: после него первый поток из очереди `lock` берёт `lock`. |
+| очередь поля `carInStock` | поток, которому не хватает автомобиля | Поток в методе `buy` увидел `quantity(model) == 0` и вызвал `await` у поля `carInStock`. | Поток `main` вызывает `signalAll` у поля `carInStock` в методе `restock`. |
+| очередь поля `fundsOnAccount` | поток, которому не хватает денег | Поток в методе `buy` увидел `balance(clientId) < price` и вызвал `await` у поля `fundsOnAccount`. | Поток `main` вызывает `signalAll` у поля `fundsOnAccount` в методе `deposit`. |
+
+Поток `buyer-1` в этом примере никогда не вызывает `await` у поля `fundsOnAccount`: у Анны 100000, цена Ferrari 80000. Поток `buyer-2` никогда не вызывает `await` у поля `carInStock`: Jaguar на складе уже есть. Поэтому в очереди поля `carInStock` спит только поток `buyer-1`. В очереди поля `fundsOnAccount` спит только поток `buyer-2`. Благодаря этому `signalAll` будит именно тот поток, которому нужно событие.
+
+Если бы оба потока спали в очереди одного **Condition**, `signalAll` после `restock` разбудил бы и поток `buyer-2`. Поток `buyer-2` ждал деньги, а не Ferrari. Он взял бы `lock`, снова увидел баланс 10000 и снова уснул. Поток `buyer-1` тоже проснулся бы, но лишняя работа у потока `buyer-2` была бы зря.
+
+#### Класс CarShopDemo: где создаются virtual threads
+
+Код из метода `main` класса [`CarShopDemo`](../src/main/java/ru/interview/loom/reentrantlock/condition/CarShopDemo.java):
+
+```java
+/**
+ * Фабрика даёт потокам имена buyer-1, buyer-2.
+ * Executor создаёт новый virtual thread на каждую задачу submit.
+ */
+ThreadFactory virtualThreads = Thread.ofVirtual().name("buyer-", 1).factory();
+try (ExecutorService executor = Executors.newThreadPerTaskExecutor(virtualThreads)) {
+    /**
+     * Поток buyer-1 покупает Ferrari для Анны.
+     * Ferrari на складе нет: поток войдёт в await у поля carInStock.
+     */
+    Future<Long> annaRemaining = executor.submit(() -> shop.buy(ANNA_ID, "Ferrari"));
+
+    /**
+     * Поток buyer-2 покупает Jaguar для Бориса.
+     * Jaguar на складе есть, денег не хватает: поток войдёт в await у поля fundsOnAccount.
+     */
+    Future<Long> borisRemaining = executor.submit(() -> shop.buy(BORIS_ID, "Jaguar"));
+
+    Thread.sleep(RESTOCK_PAUSE_MILLIS);
+    shop.restock("Ferrari", 1);
+
+    Thread.sleep(DEPOSIT_PAUSE_MILLIS);
+    shop.deposit(BORIS_ID, BORIS_DEPOSIT);
+
+    /**
+     * Метод get получает остаток уже после unlock в finally метода buy.
+     */
+    System.out.println("Anna остаток " + annaRemaining.get());
+    System.out.println("Boris остаток " + borisRemaining.get());
+}
+```
+
+Метод `main` создаёт салон и запускает два **virtual thread**.
+
+`Executors.newThreadPerTaskExecutor` — это `ExecutorService`, который на каждую задачу `submit` создаёт новый поток. Фабрика `Thread.ofVirtual().name("buyer-", 1).factory()` делает этот поток виртуальным и даёт ему имя `buyer-1`, затем `buyer-2`. Это не **thread pool** платформенных потоков вроде `Executors.newFixedThreadPool`.
+
+**Строка `executor.submit(() -> shop.buy(ANNA_ID, "Ferrari"))`.**
+
+Метод `main` отдаёт задачу: вызвать `buy` для Анны и Ferrari. `ExecutorService` создаёт поток `buyer-1`. Поток `buyer-1` входит в `buy`, берёт `lock`, видит Ferrari 0 и вызывает `await` у поля `carInStock`. Метод `await` отпускает `lock`. Объект `Future` с именем `annaRemaining` ещё не содержит остаток: покупка не закончилась.
+
+**Строка `executor.submit(() -> shop.buy(BORIS_ID, "Jaguar"))`.**
+
+Метод `main` отдаёт задачу: вызвать `buy` для Бориса и Jaguar. `ExecutorService` создаёт поток `buyer-2`. Поток `buyer-2` входит в `buy`, берёт свободный `lock`, видит Jaguar 1, читает цену 90000, видит баланс 10000 и вызывает `await` у поля `fundsOnAccount`. Метод `await` отпускает `lock`.
+
+**Строка `Thread.sleep(RESTOCK_PAUSE_MILLIS)`.**
+
+Поток `main` ждёт 80 мс. Пауза нужна затем, чтобы оба покупателя успели войти в `await` до `restock`. Без паузы поток `main` мог бы положить Ferrari на склад раньше, чем поток `buyer-1` проверит количество.
+
+**Строка `shop.restock("Ferrari", 1)`.**
+
+Поток `main` кладёт одну Ferrari на склад и вызывает `signalAll` у поля `carInStock`. Метод `signalAll` переносит поток `buyer-1` в очередь `lock`. Поток `buyer-1` выходит из `await` только после `unlock` в `finally` метода `restock`. Затем поток `buyer-1` снова проверяет склад, покупает Ferrari и возвращает остаток 20000.
+
+**Строка `shop.deposit(BORIS_ID, BORIS_DEPOSIT)`.**
+
+Поток `main` добавляет 100000 на счёт Бориса и вызывает `signalAll` у поля `fundsOnAccount`. Метод `signalAll` переносит поток `buyer-2` в очередь `lock`. После `unlock` поток `buyer-2` берёт `lock`, видит баланс 110000, покупает Jaguar и возвращает остаток 20000.
+
+**Строка `annaRemaining.get()`.**
+
+Метод `get` у объекта `Future` ждёт, пока поток `buyer-1` закончит `buy`, и забирает возвращённый остаток. К этому моменту поток `buyer-1` уже выполнил `finally` и отпустил `lock`. Поэтому строка `Anna остаток 20000` может появиться в логе раньше, чем поток `buyer-2` купит Jaguar. Метод `main` вызывает `get` у `annaRemaining` до `get` у `borisRemaining`.
+
+#### Запуск и вывод
 
 ```bash
 
@@ -675,5 +1027,117 @@ cd /d/Project_infra/greeting-service-infra/loom-aggregator
 ./gradlew.bat -q carShopDemo
 ```
 
+Вывод `CarShopDemo` на JDK 27:
 
----
+```text
+buyer-1 Ferrari нет на складе: await carInStock
+buyer-2 клиент 2 ждёт деньги: await fundsOnAccount
+main склад: +1 Ferrari, signal carInStock
+buyer-1 купил Ferrari, остаток 20000
+main счёт 2: +100000, signal fundsOnAccount
+Anna остаток 20000
+buyer-2 купил Jaguar, остаток 20000
+Boris остаток 20000
+```
+
+Паузы у вас будут другими. Порядок событий сохранится: сначала оба покупателя ждут, потом Ferrari на складе, потом покупка Анны, потом деньги Борису, потом покупка Бориса.
+
+### Как это работает
+
+#### Зачем два Condition, если есть lock
+
+`lock` защищает склад и счета от одновременного изменения. Однако `lock` не умеет ждать события «на складе появился Ferrari».
+
+Без **Condition** поток `buyer-1` мог бы держать `lock` и проверять `quantity("Ferrari") == 0` в цикле. Тогда поток `main` не смог бы взять `lock` и положить Ferrari на склад, потому что `lock` держит поток `buyer-1`.
+
+Метод `await` у поля `carInStock` решает эту проблему. Поток `buyer-1` вызывает `await` у этого поля, и метод `await` отпускает `lock`. После этого поток `main` берёт `lock` и вызывает `restock`.
+
+Два объекта **Condition** нужны потому, что события разные. Поток `buyer-1` ждёт автомобиль. Поток `buyer-2` ждёт деньги. Если оба спали бы в одной очереди, `restock` будил бы и того, кому автомобиль не нужен.
+
+#### Что await запоминает
+
+Поток может взять `ReentrantLock` несколько раз подряд, например когда один метод под `lock` вызывает другой метод под тем же `lock`. Тогда **state** у `lock` больше 1.
+
+Метод `await` запоминает значение **state** и отпускает `lock` целиком, то есть ставит **state** в 0. Когда поток после `signalAll` снова получает `lock`, метод `await` восстанавливает запомненное значение **state**.
+
+Для **virtual thread** сон в `await` — это **park**. Поток снимается с **carrier thread**, и **carrier thread** выполняет другие **virtual thread**.
+
+#### После signalAll поток ещё спит
+
+Метод `signalAll` только переносит потоки из очереди **Condition** в очередь `lock`. `lock` в этот момент держит поток, который вызвал `signalAll`.
+
+Поэтому разбуженный поток выходит из `await` только после того, как поток, вызвавший `signalAll`, вызовет `unlock`.
+
+Вызывать `await` и `signalAll` может только поток, который держит `lock`. Иначе метод бросает `IllegalMonitorStateException`.
+
+#### Почему while, а не if
+
+Поток, который вышел из `await`, проверяет условие ещё раз. Между `signalAll` и пробуждением другой поток мог взять `lock` раньше и купить последний автомобиль.
+
+Кроме того, документация `Condition` допускает пробуждение без `signal`. Цикл `while` после такого пробуждения снова отправляет поток в `await`.
+
+#### Почему return не обходит finally
+
+Метод `buy` пишет `return remaining` внутри `try`. Это не значит, что метод выходит, не выполнив `unlock`. Сначала выполняется `finally`, затем вызывающий код получает остаток.
+
+Поэтому объект `Future` получает число уже после того, как поток `buyer-1` отпустил `lock`. Поток `main` после паузы берёт тот же `lock` для `deposit`. Строка `Anna остаток 20000` печатается ещё позже, когда метод `main` вызывает `annaRemaining.get()`.
+
+#### Что видно в выводе
+
+- Сначала поток `buyer-1` печатает `Ferrari нет на складе` и вызывает `await` у поля `carInStock`. `lock` после `await` свободен.
+- Затем поток `buyer-2` печатает `клиент 2 ждёт деньги` и вызывает `await` у поля `fundsOnAccount`. `lock` снова свободен. В очереди поля `carInStock` спит поток `buyer-1`. В очереди поля `fundsOnAccount` спит поток `buyer-2`.
+- Поток `main` кладёт Ferrari и вызывает `signalAll` у поля `carInStock`. Поток `buyer-1` переходит в очередь `lock`. Поток `buyer-2` продолжает спать в очереди поля `fundsOnAccount`.
+- После `unlock` поток `buyer-1` покупает Ferrari и возвращает остаток 20000. Количество Ferrari снова 0. Баланс Анны равен 20000.
+- Поток `main` после паузы 80 мс пополняет счёт Бориса и вызывает `signalAll` у поля `fundsOnAccount`. Поток `buyer-2` переходит в очередь `lock`.
+- Затем поток `main` печатает `Anna остаток 20000`, потому что `annaRemaining.get()` уже может вернуть число. После `unlock` у `deposit` поток `buyer-2` покупает Jaguar и возвращает остаток 20000.
+
+### Рисунок
+
+![return остатка: склад и счёт](images/lesson00-carshop.png)
+
+*Рис. 2. Поток `buyer-1` ждёт Ferrari в очереди поля `carInStock`. Поток `buyer-2` ждёт деньги в очереди поля `fundsOnAccount`. Метод `signalAll` переносит поток в очередь `lock`. Остаток уходит в `return` только после `unlock` в `finally`.*
+
+Каждая строка рисунка — один момент из вывода `CarShopDemo`. Столбцы показывают склад, счета, владельца `lock` и три очереди потоков.
+
+1. **buyer-1 ждёт Ferrari.** Поток `buyer-1` взял `lock`, увидел Ferrari 0 и вызвал `await` у поля `carInStock`. Метод `await` отпустил `lock`, поэтому владельца у `lock` нет. Поток `buyer-1` спит в очереди поля `carInStock`. Jaguar на складе уже 1. На счетах пока 100000 и 10000.
+2. **buyer-2 ждёт деньги.** Поток `buyer-2` взял свободный `lock`, увидел Jaguar 1, сравнил баланс 10000 с ценой 90000 и вызвал `await` у поля `fundsOnAccount`. Метод `await` отпустил `lock`. Поток `buyer-1` по-прежнему спит в очереди поля `carInStock`.
+3. **main положил Ferrari.** Поток `main` взял `lock`, записал Ferrari 1 и вызвал `signalAll` у поля `carInStock`. Метод `signalAll` перенёс поток `buyer-1` из очереди поля `carInStock` в очередь `lock`. Поток `buyer-1` ещё спит, потому что `lock` держит поток `main`. Поток `buyer-2` этот вызов не разбудил.
+4. **buyer-1 купил Ferrari.** После `unlock` поток `buyer-1` взял `lock`, вышел из `await`, списал Ferrari и посчитал остаток 20000. Строка `return remaining` уже выполнена внутри `try`. Блок `finally` ещё впереди: `lock` всё ещё держит поток `buyer-1`. Поток `buyer-2` спит в очереди поля `fundsOnAccount`.
+5. **main пополнил счёт 2.** Поток `main` взял `lock` после покупки Анны, записал Борису 110000 и вызвал `signalAll` у поля `fundsOnAccount`. Метод `signalAll` перенёс поток `buyer-2` в очередь `lock`. После `unlock` поток `buyer-2` возьмёт `lock`, купит Jaguar и вернёт остаток 20000.
+
+### Цитата
+
+Метод `await` атомарно отпускает `lock` и усыпляет поток. Выйти из `await` поток может только после того, как снова возьмёт этот `lock`.
+
+- Источник: https://docs.oracle.com/en/java/javase/27/docs/api/java.base/java/util/concurrent/locks/Condition.html#await()
+
+> The lock associated with this `Condition` is atomically released and the current thread becomes disabled for thread scheduling purposes and lies dormant until *one* of four things happens: […] In all cases, before this method can return the current thread must re-acquire the lock associated with this condition. When the thread returns it is *guaranteed* to hold this lock.
+
+RU:
+
+> **Lock**, связанный с этим `Condition`, атомарно отпускается, а текущий поток становится недоступен планировщику и остаётся в покое, пока не случится *одно* из четырёх событий: […] Во всех случаях, прежде чем метод сможет вернуться, текущий поток должен снова захватить **lock**, связанный с этим условием. Когда поток возвращается, *гарантируется*, что он держит этот **lock**.
+
+Цикл `while` нужен ещё и потому, что поток может проснуться без `signal`.
+
+- Источник: https://docs.oracle.com/en/java/javase/27/docs/api/java.base/java/util/concurrent/locks/Condition.html
+
+> When waiting upon a `Condition`, a "*spurious wakeup*" is permitted to occur, in general, as a concession to the underlying platform semantics. This has little practical impact on most application programs as a `Condition` should always be waited upon in a loop, testing the state predicate that is being waited for.
+
+RU:
+
+> При ожидании на `Condition` в общем случае допускается "*ложное пробуждение*" — уступка семантике нижележащей платформы. На большинство программ это почти не влияет, потому что `Condition` всегда следует ждать в цикле, проверяя предикат состояния, которого ждут.
+
+`return` внутри `try` не обходит `finally`. Сначала выполняется `finally`, потом остаток уходит вызывающему коду.
+
+- Источник: https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.17
+
+> The preceding descriptions say "attempts to transfer control" rather than just "transfers control" because if there are any `try` statements (§14.20) within the method or constructor whose `try` blocks or `catch` clauses contain the `return` statement, then any `finally` clauses of those `try` statements will be executed, in order, innermost to outermost, before control is transferred to the invoker of the method or constructor.
+
+RU:
+
+> В предыдущих описаниях сказано «пытается передать управление», а не просто «передаёт управление», потому что если внутри метода или конструктора есть операторы `try` (§14.20), чьи блоки `try` или ветки `catch` содержат оператор `return`, то любые блоки `finally` этих операторов `try` выполнятся по порядку, от внутреннего к внешнему, прежде чем управление перейдёт к вызывающему коду метода или конструктора.
+
+### Правило
+
+Два **Condition** на одном `lock` ждут два разных события. Метод `buy` возвращает остаток только после `unlock` в `finally`.
+

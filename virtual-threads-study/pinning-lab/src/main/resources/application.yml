@@ -1,0 +1,20 @@
+server:
+  # Порт лаборатории. Не пересекается с greeting-service (8080) и lifecycle-jfr (8086).
+  port: 8091
+
+spring:
+  application:
+    name: pinning-lab
+
+  threads:
+    virtual:
+      # Tomcat обрабатывает каждый HTTP-запрос в отдельном виртуальном потоке.
+      enabled: true
+
+  main:
+    # Виртуальные потоки — daemon. keep-alive держит JVM, пока работает контекст.
+    keep-alive: true
+
+logging:
+  pattern:
+    console: '%d{HH:mm:ss.SSS} %-5level %logger{36} - %msg%n'

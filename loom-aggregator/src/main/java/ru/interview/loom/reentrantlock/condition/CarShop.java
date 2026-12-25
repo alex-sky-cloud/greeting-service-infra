@@ -47,21 +47,42 @@ public class CarShop implements AutoCloseable {
     public long buy(long clientId, String model) throws InterruptedException {
         lock.lock();
         try {
+            /**
+             * Цикл проверяет, есть ли выбранная модель на складе.
+             */
             while (quantity(model) == 0) {
                 System.out.println(threadName() + " " + model + " нет на складе: await carInStock");
+
+                /**
+                 * Поток, который взял lock, встаёт в очередь объекта из поля carInStock.
+                 * Эта очередь хранит потоки, которые ждут появления автомобиля на складе.
+                 */
                 carInStock.await();
             }
 
             long price = priceOf(model);
 
+            /**
+             * Цикл проверяет, хватает ли денег на счёте клиента.
+             */
             while (balance(clientId) < price) {
                 System.out.println(threadName() + " клиент " + clientId + " ждёт деньги: await fundsOnAccount");
+
+                /**
+                 * Поток, который взял lock, встаёт в очередь объекта из поля fundsOnAccount.
+                 * Эта очередь хранит потоки, которые ждут пополнения счёта.
+                 */
                 fundsOnAccount.await();
             }
 
             takeOne(model);
             long remaining = debit(clientId, price);
             System.out.println(threadName() + " купил " + model + ", остаток " + remaining);
+
+            /**
+             * Остаток вычисляется внутри try.
+             * Блок finally отпускает lock до того, как вызывающий код получит return.
+             */
             return remaining;
         } catch (SQLException exception) {
             throw new IllegalStateException(exception);
@@ -78,6 +99,11 @@ public class CarShop implements AutoCloseable {
         try {
             addStock(model, count);
             System.out.println(threadName() + " склад: +" + count + " " + model + ", signal carInStock");
+
+            /**
+             * На складе появились автомобили.
+             * Будим все потоки из очереди объекта из поля carInStock.
+             */
             carInStock.signalAll();
         } catch (SQLException exception) {
             throw new IllegalStateException(exception);
@@ -94,6 +120,11 @@ public class CarShop implements AutoCloseable {
         try {
             addBalance(clientId, amount);
             System.out.println(threadName() + " счёт " + clientId + ": +" + amount + ", signal fundsOnAccount");
+
+            /**
+             * На счёте появились деньги.
+             * Будим все потоки из очереди объекта из поля fundsOnAccount.
+             */
             fundsOnAccount.signalAll();
         } catch (SQLException exception) {
             throw new IllegalStateException(exception);

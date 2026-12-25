@@ -18,6 +18,7 @@
 
 - [Как устроен pinning-lab](#как-устроен-pinning-lab)
 - [Запуск](#запуск)
+- [Порт 8091 уже занят](#порт-8091-уже-занят)
 - [Как посмотреть запись JFR текущего задания](#как-посмотреть-запись-jfr-текущего-задания)
 - [Задача 03.5. Эталон: библиотека на Java](#задача-035-эталон-библиотека-на-java)
 - [Задача 03.6. C-код вызывает Java callback](#задача-036-c-код-вызывает-java-callback)
@@ -95,18 +96,20 @@ Endpoint сервиса:
 
    В IntelliJ IDEA запустите `PinningLabApplication` с JRE `C:\Users\sky\.jdks\openjdk-27.0.1.1` и в **VM options** укажите `--enable-native-access=ALL-UNNAMED -Djdk.virtualThreadScheduler.parallelism=2` и флаг **JFR** (`Java Flight Recorder`).
 
+Если Spring пишет `Web server failed to start. Port 8091 was already in use`, сначала остановите старый процесс. Шаги — в [Порт 8091 уже занят](#порт-8091-уже-занят).
+
 2. Дождитесь строки `Started PinningLabApplication` и проверьте сервис:
 
    ```bash
 
-   curl http://127.0.0.1:8091/ping
+   curl.exe http://127.0.0.1:8091/ping
    ```
 
 3. Узнайте номер процесса приложения: он нужен для `jcmd`.
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jcmd" | findstr PinningLabApplication
+   C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jcmd | findstr PinningLabApplication
    ```
 
 4. Выгрузить запись **JFR** (`Java Flight Recorder`) можно, не останавливая приложение. Команда выполняется из папки `pinning-lab`:
@@ -114,10 +117,53 @@ Endpoint сервиса:
    ```bash
 
    cd D:\Project_infra\greeting-service-infra\virtual-threads-study\pinning-lab
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jcmd" <pid> JFR.dump name=1 filename=D:\Project_infra\greeting-service-infra\virtual-threads-study\pinning-lab\build\now.jfr
+   C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jcmd <pid> JFR.dump name=1 filename=D:\Project_infra\greeting-service-infra\virtual-threads-study\pinning-lab\build\now.jfr
    ```
 
    `name=1` — имя записи: JVM даёт записи из флага `-XX:StartFlightRecording` номер 1.
+
+---
+
+## Порт 8091 уже занят
+
+Spring пишет `Web server failed to start. Port 8091 was already in use`, когда порт держит прошлый процесс `PinningLabApplication`: предыдущий `bootRun` или запуск из IntelliJ. Новый процесс не стартует, пока старый жив.
+
+Команды — для Git Bash. Путь начинается с `/d/`, это не WSL.
+
+1. Найдите pid:
+
+   ```bash
+
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jcmd"
+   ```
+
+   В списке строка вида `3784 com.example.pinninglab.PinningLabApplication`. Число слева — pid. Подставьте своё число вместо `3784`.
+
+2. Остановите процесс:
+
+   ```bash
+
+   taskkill //F //PID 3784
+   ```
+
+   Два слэша нужны в Git Bash: так Windows получает флаги `/F` и `/PID`.
+
+3. Снова запустите приложение:
+
+   ```bash
+
+   cd /d/Project_infra/greeting-service-infra/virtual-threads-study
+   ./gradlew.bat :pinning-lab:bootRun -Pjfr
+   ```
+
+Если `jcmd` строки `PinningLabApplication` не показывает, порт занял другой процесс. Его pid — последнее число в строке `LISTENING`:
+
+```bash
+
+netstat -ano | grep 8091
+```
+
+Это число тоже подставьте в `taskkill //F //PID`.
 
 ---
 
@@ -151,14 +197,14 @@ Endpoint сервиса:
 
    ```bash
 
-   curl "http://127.0.0.1:8091/lab/load/java?requests=20"
+   curl.exe "http://127.0.0.1:8091/lab/load/java?requests=20"
    ```
 
 2. Выгрузите запись в `build/now.jfr` (шаг 4 раздела «Запуск») и посмотрите сводку закреплений:
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" view pinned-threads build/now.jfr
+   C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr view pinned-threads build/now.jfr
    ```
 
 **Ожидаемый результат:**
@@ -189,7 +235,7 @@ Endpoint сервиса:
 
    ```bash
 
-   curl "http://127.0.0.1:8091/lab/load/native-callback?requests=20"
+   curl.exe "http://127.0.0.1:8091/lab/load/native-callback?requests=20"
    ```
 
 2. Сравните `totalMillis` и `pingMaxMillis` с задачей 03.5.
@@ -197,13 +243,13 @@ Endpoint сервиса:
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" view pinned-threads build/now.jfr
+   C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr view pinned-threads build/now.jfr
    ```
 4. Напечатайте события с полным стеком:
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.VirtualThreadPinned --stack-depth 64 build/now.jfr
+   C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr print --events jdk.VirtualThreadPinned --stack-depth 64 build/now.jfr
    ```
 
 5. В одном событии найдите поля `duration`, `pinnedReason`, `carrierThread` и в `stackTrace` — кадр `ReportController.direct`.
@@ -241,28 +287,28 @@ Endpoint сервиса:
 
    ```bash
 
-   curl "http://127.0.0.1:8091/lab/load/native-blocking?requests=20"
+   curl.exe "http://127.0.0.1:8091/lab/load/native-blocking?requests=20"
    ```
 
 2. Выгрузите запись и посмотрите сводку. Есть ли строка с `NativeBlockingPdfEngine`?
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" view pinned-threads build/now.jfr
+   C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr view pinned-threads build/now.jfr
    ```
 3. Найдите библиотеку по сэмплам native-методов. Событие `jdk.NativeMethodSample` **JFR** (`Java Flight Recorder`) пишет по умолчанию раз в 20 мс для каждого потока, который выполняет native-код:
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.NativeMethodSample --stack-depth 8 build/now.jfr | findstr /C:"virtual)"
+   C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr print --events jdk.NativeMethodSample --stack-depth 8 build/now.jfr | findstr /C:"virtual)"
    ```
 
 4. Найдите библиотеку по дампу потоков. Во втором терминале запустите нагрузку на 40 запросов и, пока она идёт (около 4 секунд), снимите дамп:
 
    ```bash
 
-   curl "http://127.0.0.1:8091/lab/load/native-blocking?requests=40"
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jcmd" <pid> Thread.dump_to_file -format=json D:\Project_infra\greeting-service-infra\virtual-threads-study\pinning-lab\build\threads.json
+   curl.exe "http://127.0.0.1:8091/lab/load/native-blocking?requests=40"
+   C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jcmd <pid> Thread.dump_to_file -format=json D:\Project_infra\greeting-service-infra\virtual-threads-study\pinning-lab\build\threads.json
    findstr NativeBlockingPdfEngine D:\Project_infra\greeting-service-infra\virtual-threads-study\pinning-lab\build\threads.json
    ```
 
@@ -312,15 +358,15 @@ Endpoint сервиса:
 
    ```bash
 
-   curl "http://127.0.0.1:8091/lab/load/native-callback?requests=20&mode=isolated"
-   curl "http://127.0.0.1:8091/lab/load/native-blocking?requests=20&mode=isolated"
+   curl.exe "http://127.0.0.1:8091/lab/load/native-callback?requests=20&mode=isolated"
+   curl.exe "http://127.0.0.1:8091/lab/load/native-blocking?requests=20&mode=isolated"
    ```
 
 3. Выгрузите запись и посмотрите сводку:
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" view pinned-threads build/now.jfr
+   C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr view pinned-threads build/now.jfr
    ```
 
 **Ожидаемый результат:**
@@ -368,7 +414,7 @@ Endpoint сервиса:
 
    ```bash
 
-   curl "http://127.0.0.1:8091/lab/load/native-blocking?requests=20"
+   curl.exe "http://127.0.0.1:8091/lab/load/native-blocking?requests=20"
    curl http://127.0.0.1:8091/lab/carriers
    ```
 
@@ -376,7 +422,7 @@ Endpoint сервиса:
 
    ```bash
 
-   curl "http://127.0.0.1:8091/lab/load/sync-write?requests=20"
+   curl.exe "http://127.0.0.1:8091/lab/load/sync-write?requests=20"
    curl http://127.0.0.1:8091/lab/carriers
    ```
 
@@ -384,7 +430,7 @@ Endpoint сервиса:
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.ThreadStart --stack-depth 20 build/now.jfr > build/thread-start.txt
+   C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr print --events jdk.ThreadStart --stack-depth 20 build/now.jfr > build/thread-start.txt
    findstr /C:"thread = \"ForkJoinPool-1-worker-" build\thread-start.txt
    findstr /C:"SyncWritePdfEngine.render" build\thread-start.txt
    findstr /C:"NativeBlockingPdfEngine.render" build\thread-start.txt

@@ -93,14 +93,16 @@
 
 ### 4.1. Шаги
 
-Шаги ниже проходят на сервисе `pinning-lab` из этого курса. Он лежит в папке `virtual-threads-study\pinning-lab` и печатает PDF разными «библиотеками». Для своего сервиса шаги те же: другой только способ запуска.
+Шаги ниже проходят на сервисе `pinning-lab` из этого курса. Он лежит в папке `virtual-threads-study/pinning-lab` и печатает PDF разными «библиотеками». Для своего сервиса шаги те же: другой только способ запуска.
+
+Команды — для Git Bash. Путь начинается с `/d/`, это не WSL. `jfr` и `jcmd` берите из JDK 27, как в [03-locks-pinning-tasks.md](03-locks-pinning-tasks.md).
 
 1. Запустите `pinning-lab` с записью **JFR** (`Java Flight Recorder`). Свойство `-Pjfr` добавляет к JVM флаг `-XX:StartFlightRecording` из `pinning-lab/build.gradle`. Gradle берёт JDK 27 из toolchain.
 
    ```bash
 
-   cd D:\Project_infra\greeting-service-infra\virtual-threads-study
-   .\gradlew.bat :pinning-lab:bootRun -Pjfr
+   cd /d/Project_infra/greeting-service-infra/virtual-threads-study
+   ./gradlew.bat :pinning-lab:bootRun -Pjfr
    ```
 
    Флаг, который добавляет `-Pjfr`:
@@ -109,9 +111,36 @@
    -XX:StartFlightRecording:filename=build/pin.jfr,dumponexit=true,jdk.VirtualThreadPinned#threshold=10ms
    ```
 
-   - `filename=build/pin.jfr` — куда сохранить запись, путь от папки `pinning-lab`;
-   - `dumponexit=true` — записать файл при остановке JVM;
+   - `filename=build/pin.jfr` — файл при остановке JVM, путь от папки `pinning-lab`. Пока процесс жив, этот файл пустой, из него `jfr` ничего не прочитает;
+   - `dumponexit=true` — дописать `pin.jfr` при остановке;
    - `jdk.VirtualThreadPinned#threshold=10ms` — записывать закрепления дольше 10 мс, а не только дольше 20 мс по умолчанию. При `0ms` в Spring-сервисе в сводку попадают десятки закреплений короче миллисекунды: их дают Jackson и `HttpClient`, когда впервые инициализируют свои классы.
+
+   Если Spring пишет `Web server failed to start. Port 8091 was already in use`, порт держит прошлый процесс `PinningLabApplication`: предыдущий `bootRun` или запуск из IntelliJ. Новый процесс не стартует, пока старый жив.
+
+   Найдите pid в Git Bash:
+
+   ```bash
+
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jcmd"
+   ```
+
+   В списке строка вида `3784 com.example.pinninglab.PinningLabApplication`. Число слева — pid. Подставьте своё число вместо `3784` и остановите процесс:
+
+   ```bash
+
+   taskkill //F //PID 3784
+   ```
+
+   Два слэша нужны в Git Bash: так Windows получает флаги `/F` и `/PID`. Затем снова выполните `./gradlew.bat :pinning-lab:bootRun -Pjfr`.
+
+   Если `jcmd` строки `PinningLabApplication` не показывает, порт занял другой процесс. Его pid — последнее число в строке `LISTENING`:
+
+   ```bash
+
+   netstat -ano | grep 8091
+   ```
+
+   Это число тоже подставьте в `taskkill //F //PID`.
 
 2. Дождитесь строки `Started PinningLabApplication`. Во втором терминале отправьте 20 одновременных запросов на печать PDF библиотекой, которая из C-кода вызывает Java-код:
 
@@ -120,21 +149,36 @@
    curl "http://127.0.0.1:8091/lab/load/native-callback?requests=20"
    ```
 
-3. Остановите приложение в первом терминале (`Ctrl+C`). JVM сохранит `pinning-lab\build\pin.jfr`.
+3. Выгрузите запись, не останавливая приложение. Сначала найдите pid процесса `PinningLabApplication`:
+
+   ```bash
+
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jcmd"
+   ```
+
+   В списке будет строка вида `3784 com.example.pinninglab.PinningLabApplication`. Число слева — pid. Подставьте своё число вместо `3784` в команде ниже.
+
+   ```bash
+
+   cd /d/Project_infra/greeting-service-infra/virtual-threads-study/pinning-lab
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jcmd" 3784 JFR.dump name=1 filename=D:/Project_infra/greeting-service-infra/virtual-threads-study/pinning-lab/build/now.jfr
+   ```
+
+   `name=1` — имя записи из флага `-XX:StartFlightRecording`. Файл для печати — `build/now.jfr`. Пока процесс жив, файл `build/pin.jfr` пустой: из него `jfr` ничего не прочитает.
 
 4. Посмотрите сводку: какой метод закреплял поток, сколько раз и как долго.
 
    ```bash
 
-   cd D:\Project_infra\greeting-service-infra\virtual-threads-study\pinning-lab\build
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" view pinned-threads pin.jfr
+   cd /d/Project_infra/greeting-service-infra/virtual-threads-study/pinning-lab
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jfr" view pinned-threads build/now.jfr
    ```
 
-5. Если сводка не пустая, напечатайте события с полным стеком. По умолчанию `jfr print` показывает только 5 верхних кадров, а метод библиотеки обычно лежит глубже. Поэтому глубину нужно увеличить. Команду запускайте из той же папки `pinning-lab\build`:
+5. Если сводка не пустая, напечатайте события с полным стеком. По умолчанию `jfr print` показывает только 5 верхних кадров, а метод библиотеки обычно лежит глубже. Поэтому глубину нужно увеличить.
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.VirtualThreadPinned --stack-depth 64 pin.jfr
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jfr" print --events jdk.VirtualThreadPinned --stack-depth 64 build/now.jfr
    ```
 
 6. В стеке события найдите первый кадр с пакетом библиотеки, а ниже него — ваш метод. Это место, где библиотека держит **carrier**.
@@ -143,45 +187,58 @@
 
 ### 4.2. Как передать флаг в Spring Boot и IntelliJ IDEA
 
-- **Gradle `bootRun`** — в `build.gradle`:
+- **Gradle `bootRun`** — в `build.gradle` тот же флаг, что даёт `-Pjfr`. Для своего сервиса без `-Pjfr` можно прописать его так:
 
   ```groovy
   bootRun {
-      jvmArgs = ["-XX:StartFlightRecording:filename=pin.jfr,dumponexit=true,jdk.VirtualThreadPinned#threshold=0ms"]
+      jvmArgs = ["-XX:StartFlightRecording:filename=build/pin.jfr,dumponexit=true,jdk.VirtualThreadPinned#threshold=10ms"]
   }
   ```
 
-- **IntelliJ IDEA** — в конфигурации запуска, поле **VM options**: `-XX:StartFlightRecording:filename=pin.jfr,dumponexit=true,jdk.VirtualThreadPinned#threshold=0ms`.
+- **IntelliJ IDEA** — в конфигурации запуска, поле **VM options**: `--enable-native-access=ALL-UNNAMED -Djdk.virtualThreadScheduler.parallelism=2 -XX:StartFlightRecording:filename=build/pin.jfr,dumponexit=true,jdk.VirtualThreadPinned#threshold=10ms`. Рабочая папка запуска — `pinning-lab`, иначе файл `build/pin.jfr` окажется не там.
 
 ### 4.3. Как выглядит результат
 
-Команды проверены на JDK 27.0.1.1. В примере виртуальный поток ждёт 300 мс внутри `static`-блока класса `Tariffs`.
+Вывод ниже снят на JDK 27.0.1.1 после шагов 1–5: нагрузка `/lab/load/native-callback?requests=20`, затем `JFR.dump` в `build/now.jfr`. Класса `PinCheck` в курсе нет.
 
 Сводка `jfr view pinned-threads`:
 
 ```text
-                             Pinned Virtual Threads
+                                                 Pinned Virtual Threads
 
-Method                           Pinned Count Longest Pinning Total Time Pinned
--------------------------------- ------------ --------------- -----------------
-PinCheck$Tariffs.<clinit>()                 2          299 ms            301 ms
+Method                                                                   Pinned Count Longest Pinning Total Time Pinned
+------------------------------------------------------------------------ ------------ --------------- -----------------
+com.example.pinninglab.thirdparty.pdf.NativeCallbackPdfEngine.loadFont()           20          199 ms            3,98 s
 ```
 
-Одно событие из `jfr print --stack-depth 64`:
+Сводка `jfr view` — одна строка на метод: имя, сколько раз закрепились, самое долгое закрепление. Поля события и стек эта команда не печатает.
+
+Чтобы увидеть одну запись `jdk.VirtualThreadPinned` целиком, выполните `jfr print`. Без `--stack-depth` команда показывает только 5 верхних кадров, и в выводе не будет ни `loadFont`, ни `ReportController.direct`.
+
+```bash
+
+cd /d/Project_infra/greeting-service-infra/virtual-threads-study/pinning-lab
+"/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jfr" print --events jdk.VirtualThreadPinned --stack-depth 64 build/now.jfr
+```
+
+`--events` оставляет только закрепление. `--stack-depth 64` печатает кадры до вашего контроллера. Команда выведет около 20 одинаковых событий: достаточно первого. Полный стек Spring и Tomcat ниже `ReportController.direct` для поиска **pinning** не нужен. Ниже одно событие, обрезанное до кадров от `sleep` до `ReportController.direct`.
 
 ```text
 jdk.VirtualThreadPinned {
-  duration = 299 ms
+  duration = 199 ms
   blockingOperation = "LockSupport.park"
-  pinnedReason = "VM call to PinCheck$Tariffs.<clinit> on stack"
-  carrierThread = "ForkJoinPool-1-worker-1" (javaThreadId = 40)
-  eventThread = "" (javaThreadId = 39, virtual)
+  pinnedReason = "Native or VM frame on stack"
+  carrierThread = "ForkJoinPool-1-worker-3" (javaThreadId = 56)
+  eventThread = "tomcat-handler-12" (javaThreadId = 115, virtual)
   stackTrace = [
     java.lang.VirtualThread.parkOnCarrierThread(boolean, long) line: 853
     ...
     java.lang.Thread.sleep(long) line: 593
-    PinCheck$Tariffs.<clinit>() line: 11
-    PinCheck.lambda$main$0() line: 21
+    com.example.pinninglab.thirdparty.pdf.NativeCallbackPdfEngine.loadFont() line: 58
+    com.example.pinninglab.thirdparty.pdf.NativeCallbackPdfEngine.compareGlyphs(MemorySegment, MemorySegment) line: 51
+    com.example.pinninglab.thirdparty.pdf.NativeC.qsort(MemorySegment, long, MemorySegment) line: 67
+    com.example.pinninglab.thirdparty.pdf.NativeCallbackPdfEngine.render(String) line: 38
+    com.example.pinninglab.report.ReportController.direct(String, String) line: 44
     ...
   ]
 }
@@ -189,11 +246,20 @@ jdk.VirtualThreadPinned {
 
 Как читать событие:
 
-1. `duration` — сколько времени поток держал **carrier**: 299 мс.
+1. `duration` — сколько времени поток держал **carrier**: 199 мс. Это ожидание шрифта внутри `loadFont`.
 2. `blockingOperation` — на какой операции поток ждал: `LockSupport.park`, то есть `Thread.sleep`.
-3. `pinnedReason` — почему **unmount** не получился. Здесь на стеке лежит кадр JVM, который выполняет `static`-блок. Если C-код библиотеки вызвал Java callback, и тот ждёт, в поле будет `Native or VM frame on stack`.
-4. `carrierThread` — какой **carrier** простаивал: `ForkJoinPool-1-worker-1`.
-5. `stackTrace` — путь от ожидания вниз до вашего кода. Над вашим методом лежит метод, который закрепил поток.
+3. `pinnedReason` — почему **unmount** не получился. Здесь `Native or VM frame on stack`: на стеке между `compareGlyphs` и `NativeC.qsort` лежит кадр C-функции `qsort`. **JFR** этот кадр не печатает.
+4. `carrierThread` — какой **carrier** простаивал. Имя и номер у вас будут другими.
+5. `stackTrace` — список кадров **call stack**. Верх списка — метод, который выполняется сейчас. Каждая следующая строка — кто вызвал строку выше. Низ — начало цепочки: ваш контроллер и Tomcat.
+
+![Call stack события: верх — сейчас, низ — кто вызвал](images/03-jfr-stack-pinned.png)
+
+Как идти по этому стеку сверху вниз.
+
+1. Верх — `parkOnCarrierThread` и `Thread.sleep`. Поток сейчас ждёт. Это совпадает с полем `blockingOperation`.
+2. Сразу под `sleep` стоит `NativeCallbackPdfEngine.loadFont`. Значит, `sleep` вызвал `loadFont`. Поэтому сводка `jfr view` пишет строку `loadFont`: ожидание идёт в этом методе. Сам `Thread.sleep` **pinning** не создаёт. Если бы на стеке были только Java-кадры, JVM сделала бы **unmount**.
+3. Под `loadFont` стоят `compareGlyphs` и `NativeC.qsort`. Метод `compareGlyphs` — Java **callback**, его вызвал C. Метод `NativeC.qsort` — Java-обёртка, которая вошла в C. Между этими двумя кадрами лежит native frame C-функции `qsort`. Его нет в списке, поэтому причину смотрят в `pinnedReason`.
+4. Ниже стоит `ReportController.direct`. Это не «первый кадр сверху», а ваш метод, который вызвал библиотеку. Он внизу, потому что он вызывающий: Tomcat вызвал `direct`, а `direct` вызвал `engine.render`. Кадры Spring и Tomcat ещё ниже, их для поиска **pinning** можно не читать.
 
 ### 4.4. Когда событие `jdk.VirtualThreadPinned` не появляется
 
@@ -210,14 +276,16 @@ jdk.VirtualThreadPinned {
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.NativeMethodSample --stack-depth 8 pin.jfr | findstr /C:"virtual)"
+   cd /d/Project_infra/greeting-service-infra/virtual-threads-study/pinning-lab
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jfr" print --events jdk.NativeMethodSample --stack-depth 8 build/now.jfr | grep "virtual)"
    ```
 
-2. **Дамп потоков во время нагрузки.** У виртуального потока, который держит **carrier**, в дампе `"state": "RUNNABLE"` и заполнено поле `"carrier"`, а верхний кадр — метод библиотеки:
+2. **Дамп потоков во время нагрузки.** У виртуального потока, который держит **carrier**, в дампе `"state": "RUNNABLE"` и заполнено поле `"carrier"`, а верхний кадр — метод библиотеки. Pid возьмите из шага 3 раздела 4.1 и подставьте вместо `3784`.
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jcmd" <pid> Thread.dump_to_file -format=json threads.json
+   cd /d/Project_infra/greeting-service-infra/virtual-threads-study/pinning-lab
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jcmd" 3784 Thread.dump_to_file -format=json threads.json
    ```
 
 Признак такого случая со стороны сервиса: лёгкие запросы отвечают медленно, процессор почти свободен, а сводка `jfr view pinned-threads` пустая.
@@ -245,7 +313,8 @@ jdk.VirtualThreadPinned {
 
    ```bash
 
-   "C:\Users\sky\.jdks\openjdk-27.0.1.1\bin\jfr" print --events jdk.ThreadStart --stack-depth 20 pin.jfr
+   cd /d/Project_infra/greeting-service-infra/virtual-threads-study/pinning-lab
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jfr" print --events jdk.ThreadStart --stack-depth 20 build/now.jfr
    ```
 
    ```text
@@ -274,7 +343,56 @@ jdk.VirtualThreadPinned {
 
    При нагрузке `native-blocking` событий `jdk.ThreadStart` со стеком `NativeBlockingPdfEngine` нет ни одного. Для JDK этот вызов C-кода выглядит как обычная работа процессора.
 
-2. **Дамп потоков или счётчик.** В `jcmd <pid> Thread.print` посчитайте потоки с именем `ForkJoinPool-1-worker-`. В `pinning-lab` то же число показывают `GET /lab/carriers` и поле `carriersMax` в ответе `/lab/load`.
+2. **Дамп потоков или счётчик.** Число живых **carrier** видно без разбора `jdk.ThreadStart`. Pid возьмите из шага 3 раздела 4.1 и подставьте вместо `3784`.
+
+   Дамп всех платформенных потоков. Каждая строка с именем `ForkJoinPool-1-worker-N` — один **carrier**. Посчитайте эти строки:
+
+   ```bash
+
+   cd /d/Project_infra/greeting-service-infra/virtual-threads-study/pinning-lab
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jcmd" 3784 Thread.print | grep '"ForkJoinPool-1-worker-'
+   ```
+
+   ```text
+   "ForkJoinPool-1-worker-1" #40 daemon prio=5 os_prio=0 cpu=123.45ms elapsed=12.34s tid=0x000001a2b3c4d000 nid=0x1234 waiting on condition  [0x0000003e4f0ff000]
+   "ForkJoinPool-1-worker-2" #41 daemon prio=5 os_prio=0 cpu=98.76ms elapsed=12.34s tid=0x000001a2b3c4e000 nid=0x1235 waiting on condition  [0x0000003e4f1ff000]
+   "ForkJoinPool-1-worker-3" #56 daemon prio=5 os_prio=0 cpu=45.12ms elapsed=8.90s tid=0x000001a2b3c4f000 nid=0x1236 waiting on condition  [0x0000003e4f2ff000]
+   ```
+
+   Три строки — три **carrier**. Число строк без печати имён:
+
+   ```bash
+
+   "/c/Users/sky/.jdks/openjdk-27.0.1.1/bin/jcmd" 3784 Thread.print | grep -c '"ForkJoinPool-1-worker-'
+   ```
+
+   В `pinning-lab` то же число даёт HTTP. Сколько **carrier** живо сейчас:
+
+   ```bash
+
+   curl http://127.0.0.1:8091/lab/carriers
+   ```
+
+   ```text
+   {"count":3,"names":["ForkJoinPool-1-worker-1","ForkJoinPool-1-worker-2","ForkJoinPool-1-worker-3"]}
+   ```
+
+   Поле `count` — число **carrier** в этот момент. Поле `names` — их имена, те же, что в `Thread.print`.
+
+   Наибольшее число **carrier** за время нагрузки смотрите в ответе `/lab/load`. Поле `carriersBefore` — сколько было до печати. Поле `carriersMax` — максимум, пока шла печать:
+
+   ```bash
+
+   curl "http://127.0.0.1:8091/lab/load/native-blocking?requests=20"
+   ```
+
+   ```text
+   {"target":"/reports/native-blocking","requests":20,"failed":0,"totalMillis":2014,"pingMaxMillis":1881,"pingAvgMillis":950,"carriersBefore":3,"carriersMax":3}
+   ```
+
+   На `native-blocking` оба поля равны 3: запасной **carrier** не появился. На `sync-write` будет `carriersBefore`: 3 и `carriersMax` около 22.
+
+   `Thread.print` и `/lab/carriers` показывают число **сейчас**. `carriersMax` запоминает максимум, пока шла печать, даже если к моменту ответа часть запасных **carrier** уже остановилась.
 
 Запасной **carrier** живёт после нагрузки ещё около 30 секунд, потом `ForkJoinPool` его останавливает. Поэтому опыт с `native-blocking` запускайте первым или после паузы.
 

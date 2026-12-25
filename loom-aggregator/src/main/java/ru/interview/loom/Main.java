@@ -1,32 +1,27 @@
 package ru.interview.loom;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class Main {
 
     public static void main(String[] args) {
-        // один executor, в который передаём три задачи
-        ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
-
-        // каждая задача выполняется в своём virtual thread
-        for (String service : List.of("users", "orders", "payments")) {
-            executor.submit(() -> {
-                // имитация вызова внешнего сервиса
-                Thread.sleep(500);
-
-                System.out.println("задача " + service + " завершена");
-                return service;
-            });
+        Set<Long> threadIds = ConcurrentHashMap.newKeySet();
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int index = 0; index < 1_000; index++) {
+                executor.submit(() -> {
+                    threadIds.add(Thread.currentThread().threadId());
+                    Thread.sleep(Duration.ofMillis(50));
+                    return null;
+                });
+            }
         }
 
-        System.out.println("main thread: задачи отданы, вызываю close()");
-
-        // main thread ждёт здесь, пока не завершатся все три задачи
-        executor.close();
-
-        System.out.println("main thread: close() вернул управление");
+        System.out.println("разных потоков на 1000 задач: " + threadIds.size());
     }
 
 
