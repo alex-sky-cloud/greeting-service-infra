@@ -12,6 +12,7 @@ import jdk.jfr.StackTrace;
  *
  * <ul>
  *     <li>{@code constructor} — конструктор, Spring ещё не вызвал {@code Aware} и {@code @PostConstruct};</li>
+ *     <li>{@code populateBean} — заполнение полей и setter-методов, шаг {@code InstantiationAwareBeanPostProcessor};</li>
  *     <li>{@code setBeanName} — {@code BeanNameAware};</li>
  *     <li>{@code postProcessBeforeInitialization} — {@code BeanPostProcessor} до инициализации;</li>
  *     <li>{@code postConstruct} — {@code @PostConstruct};</li>

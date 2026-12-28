@@ -1,5 +1,8 @@
 package ru.interview.loom.lessons.lesson03;
 
+import org.springframework.context.annotation.Scope;
+import org.springframework.stereotype.Service;
+
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,5 +70,6 @@ public class IndexedBlockingTasks {
 
 
         return sum;
+        
     }
 }

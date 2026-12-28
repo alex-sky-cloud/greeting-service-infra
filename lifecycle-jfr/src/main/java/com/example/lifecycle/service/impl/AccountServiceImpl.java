@@ -11,6 +11,7 @@ import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.BeanNameAware;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationStartupAware;
 import org.springframework.core.metrics.ApplicationStartup;
 import org.springframework.core.metrics.StartupStep;
@@ -26,6 +27,7 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
  *
  * <ol>
  *     <li>конструктор — Spring передаёт {@link AccountRepository}, то есть proxy {@code JdbcAccountRepository};</li>
+ *     <li>{@code populateBean} — заполнение свойств, его пишет {@code LifecycleTraceProcessor};</li>
  *     <li>{@code setBeanName} — {@code BeanNameAware};</li>
  *     <li>{@code setApplicationStartup} — его вызывает {@code ApplicationContextAwareProcessor} в фазе before;</li>
  *     <li>{@code postProcessBeforeInitialization} собственного BPP;</li>
@@ -43,6 +45,8 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 public class AccountServiceImpl
         implements AccountService, BeanNameAware, ApplicationStartupAware, InitializingBean, DisposableBean {
 
+    private static final String CONSTRUCTOR_LOAD = "constructor";
+
     private final AccountRepository accounts;
 
     private String beanName = "accountServiceImpl";
@@ -52,12 +56,29 @@ public class AccountServiceImpl
     /**
      * Создаёт сервис. Зависимость уже передана, callbacks жизненного цикла ещё не вызывались.
      *
-     * @param accounts репозиторий счетов
+     * @param accounts         репозиторий счетов
+     * @param constructorLoad  {@code constructor} — вызвать {@code findById} из конструктора;
+     *                         любое другое значение оставляет конструктор без запроса к базе
      */
-    public AccountServiceImpl(AccountRepository accounts) {
+    public AccountServiceImpl(
+            AccountRepository accounts,
+            @Value("${lifecycle.practice.constructor-load:off}") String constructorLoad) {
         this.accounts = accounts;
         BeanSteps.commit(beanName, getClass(), "constructor",
                 "AccountRepository type=" + accounts.getClass().getSimpleName());
+
+        if (CONSTRUCTOR_LOAD.equals(constructorLoad)) {
+            loadAccountsFromConstructor();
+        }
+    }
+
+    /**
+     * Ошибочный путь шага 4: бизнес-метод вызывается через {@code this}, минуя proxy.
+     */
+    private void loadAccountsFromConstructor() {
+        AccountResponse account = this.findById(1);
+        BeanSteps.commit(beanName, getClass(), "constructor-load",
+                "accountId=" + account.id());
     }
 
     /**
@@ -126,11 +147,15 @@ public class AccountServiceImpl
     @Override
     @Transactional(readOnly = true)
     public AccountResponse findById(long id) {
-        TransactionSteps.commit("methodEnter", "AccountServiceImpl.findById", "id=" + id);
+        boolean txActive = TransactionSynchronizationManager.isActualTransactionActive();
+        TransactionSteps.commit("methodEnter", "AccountServiceImpl.findById",
+                "id=" + id + " txActive=" + txActive);
 
-        // Callbacks commit привязываем к этой транзакции, а не к транзакциям Flyway.
-        TransactionSynchronizationManager.registerSynchronization(
-                new TransactionJfrSynchronization("AccountServiceImpl.findById"));
+        // Callbacks commit привязываем только если транзакция уже открыта proxy.
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionJfrSynchronization("AccountServiceImpl.findById"));
+        }
 
         return accounts.findById(id)
                 .map(AccountResponse::from)

@@ -61,6 +61,25 @@ lifecycle:
   demo:
     # Собственное свойство демонстрации: сколько клиентов user-N запускает ConcurrentAccountRequests.
     users: 3
+  practice:
+    # Практические задания. Значение off оставляет обычный запуск без ошибочных сценариев.
+    # bpp: off | early | provider
+    #   early — BeanPostProcessor с Ordered требует AccountService в конструкторе: сервис без proxy.
+    #   provider — тот же Ordered, но ObjectProvider: сервис получает proxy.
+    bpp: off
+    # constructor-load: off | constructor | ready
+    #   constructor — findById из конструктора AccountServiceImpl, транзакции нет.
+    #   ready — findById из ApplicationReadyEvent, вызов идёт через proxy.
+    constructor-load: off
+    # value: off | field | properties
+    #   field — @Value читают в конструкторе, приложение не стартует.
+    #   properties — число попыток приходит из PaymentRetryProperties в конструктор.
+    value: off
+
+payment:
+  retry:
+    # Число повторных попыток для задания шага 5.
+    max-attempts: 3
 
 logging:
   charset:

@@ -2,7 +2,8 @@ package com.example.lifecycle.jfr;
 
 import org.flywaydb.core.Flyway;
 import org.springframework.aop.framework.Advised;
-import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.beans.PropertyValues;
+import org.springframework.beans.factory.config.InstantiationAwareBeanPostProcessor;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -13,6 +14,8 @@ import javax.sql.DataSource;
  * {@code BeanPostProcessor} только для бинов, которые нужны в разборе жизненного цикла.
  *
  * <ul>
+ *     <li>на шаге {@code populateBean} пишет {@code populateBean}: этот метод вызывают только
+ *     {@code InstantiationAwareBeanPostProcessor}, обычный {@code BeanPostProcessor} сюда не попадает;</li>
  *     <li>до инициализации пишет {@code postProcessBeforeInitialization};</li>
  *     <li>после инициализации пишет {@code postProcessAfterInitialization} и класс объекта: у {@code @Transactional}
  *     сервиса здесь уже CGLIB-прокси;</li>
@@ -27,7 +30,26 @@ import javax.sql.DataSource;
  * </ul>
  */
 @Component
-public class LifecycleTraceProcessor implements BeanPostProcessor {
+public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProcessor {
+
+    /**
+     * Шаг заполнения свойств после конструктора и до {@code Aware}.
+     *
+     * <p>Контейнер вызывает этот метод из {@code populateBean}. Обычный {@code BeanPostProcessor} без
+     * {@code InstantiationAwareBeanPostProcessor} сюда не попадает.</p>
+     *
+     * @param propertyValues свойства, которые контейнер собирается записать
+     * @param bean           созданный объект
+     * @param beanName       имя бина
+     * @return те же свойства, без изменений
+     */
+    @Override
+    public PropertyValues postProcessProperties(PropertyValues propertyValues, Object bean, String beanName) {
+        if (interesting(bean, beanName)) {
+            BeanSteps.commit(beanName, bean.getClass(), "populateBean", "");
+        }
+        return propertyValues;
+    }
 
     /**
      * Шаг до {@code @PostConstruct} и {@code afterPropertiesSet}.
@@ -85,7 +107,12 @@ public class LifecycleTraceProcessor implements BeanPostProcessor {
                  "dataSourceProbeConfig",
                  "concurrentAccountRequests",
                  "flywayInitializer",
-                 "transactionManager" -> true;
+                 "transactionManager",
+                 "earlyAccountAuditBeanPostProcessor",
+                 "providerAccountAuditBeanPostProcessor",
+                 "paymentRetryConstructorProbe",
+                 "accountReadyLoad",
+                 "practiceReport" -> true;
             default -> false;
         };
     }

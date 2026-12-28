@@ -56,7 +56,7 @@
     - [12.1. Консоль: `[lifecycle]`, `[bpp]`, `[proxy]`, SQL](#121-консоль-lifecycle-bpp-proxy-sql)
     - [12.2. Файл `.jfr` и фильтр](#122-файл-jfr-и-фильтр)
     - [12.3. Java Mission Control](#123-java-mission-control)
-- [13. Практическое задание](#13-практическое-задание)
+- [13. Практические задания по шагам](#13-практические-задания-по-шагам)
 
 ---
 
@@ -869,19 +869,6 @@ jfr print --events org.springframework.core.metrics.jfr.FlightRecorderStartupEve
 
 ---
 
-## 13. Практическое задание
+## 13. Практические задания по шагам
 
-Запустите приложение по разделу 11 и дождитесь блока `=== JFR: жизненный цикл бина ===`.
-
-Ответьте на вопросы по своему выводу. Ответы из этого документа не переписывайте: найдите строки в консоли.
-
-1. В блоке `BEAN` выпишите шаги `accountServiceImpl` по порядку. **Proxy** `AccountServiceImpl$$SpringCGLIB$$0` появляется до `@PostConstruct` или после? Какой BPP из списка `[bpp]` его создал?
-2. Найдите строки `[lifecycle]` для `jdbcTemplate` и `jdbcAccountRepository`. Оба **bean** прошли через `postProcessAfterInitialization`. Почему `jdbcAccountRepository` стал **proxy**, а `jdbcTemplate` нет? Ответ подтвердите строками `[proxy]`.
-3. Уберите `@Repository` с `JdbcAccountRepository` и поставьте `@Component`. Запустите снова. Каким стал класс `jdbcAccountRepository` в строке `[proxy]`, и какой BPP перестал его оборачивать?
-4. Найдите строки `[lifecycle]` для `paymentRepository`. Какой тип у объекта в фазе before, и какой — в последней строке after? Почему фаза before у JDK-**proxy** не вызывается?
-5. Переименуйте метод `findByAccountIdOrderByCreatedAtDesc` в `findByAcountIdOrderByCreatedAtDesc` (ошибка в слове `Account`) и поправьте вызов в `PaymentServiceImpl`. На каком шаге старта приложение упадёт, и какой **bean** назван в ошибке?
-6. В `PaymentRepository` добавьте derived query `List<Payment> findByStatus(PaymentStatus status)`. Напишите в его Javadoc SQL так, как он выглядит в консоли PostgreSQL. Сверьте с тем, что пишет `org.hibernate.SQL` после вызова метода.
-7. Найдите `STARTUP  spring.beans.instantiate` для `dataSource`. Какой метод автоконфигурации стоит в стеке как первый заказчик этого **bean**?
-8. В `application.yml` задайте `lifecycle.demo.users: 2` и запустите снова. Сколько строк `VIRTUAL start` получилось, и какие `id` у событий `TX methodEnter`?
-
-После задания верните `@Repository`, исходное имя метода и `users: 3`.
+Задания на каждый из одиннадцати шагов конспекта лежат в каталоге [lessons](lessons/README.md): один шаг — один урок. Там же команды запуска, какие строки искать в консоли и как включить сценарий свойством `lifecycle.practice.*`.

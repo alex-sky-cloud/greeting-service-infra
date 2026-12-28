@@ -2,6 +2,7 @@ package com.example.lifecycle.demo;
 
 import com.example.lifecycle.jfr.PrintLifecycleRecording;
 import jdk.jfr.Recording;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -54,15 +55,15 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
      *
      * @param serverPort порт Tomcat
      * @param users      сколько клиентов имитировать
-     * @param recording  запись, запущенная в {@code main}; путь к файлу берётся из неё
+     * @param recordingProvider запись из {@code main}; в тесте её может не быть
      */
     public ConcurrentAccountRequests(
             @Value("${server.port}") int serverPort,
             @Value("${lifecycle.demo.users}") int users,
-            Recording recording) {
+            ObjectProvider<Recording> recordingProvider) {
         this.serverPort = serverPort;
         this.users = users;
-        this.recording = recording;
+        this.recording = recordingProvider.getIfAvailable();
     }
 
     /**
@@ -73,6 +74,31 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
      */
     @Override
     public void run(ApplicationArguments args) throws Exception {
+        if (users > 0) {
+            runClients();
+        }
+
+        if (recording == null) {
+            return;
+        }
+
+        // Выгружаем буфер, не останавливая запись: приложение остаётся слушать порт.
+        Path recordingFile = recording.getDestination();
+        recording.dump(recordingFile);
+        try {
+            PrintLifecycleRecording.print(recordingFile);
+        } catch (Exception failure) {
+            System.out.println("Не удалось напечатать JFR: " + failure);
+            failure.printStackTrace(System.out);
+        }
+    }
+
+    /**
+     * Запускает виртуальные потоки клиентов и печатает ответы.
+     *
+     * @throws Exception если запрос не удался
+     */
+    private void runClients() throws Exception {
         ThreadFactory namedVirtual = Thread.ofVirtual().name("user-", 1).factory();
 
         try (ExecutorService executor = Executors.newThreadPerTaskExecutor(namedVirtual)) {
@@ -91,16 +117,6 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
                     System.out.println("[demo] " + line);
                 }
             }
-        }
-
-        // Выгружаем буфер, не останавливая запись: приложение остаётся слушать порт.
-        Path recordingFile = recording.getDestination();
-        recording.dump(recordingFile);
-        try {
-            PrintLifecycleRecording.print(recordingFile);
-        } catch (Exception failure) {
-            System.out.println("Не удалось напечатать JFR: " + failure);
-            failure.printStackTrace(System.out);
         }
     }
 
