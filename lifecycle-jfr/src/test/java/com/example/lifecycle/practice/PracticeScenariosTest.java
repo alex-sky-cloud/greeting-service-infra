@@ -58,6 +58,16 @@ class PracticeScenariosTest {
             assertThat(output.getAll()).contains("[lifecycle] populateBean  bean=accountServiceImpl");
             assertThat(output.getAll()).contains("[lifecycle] contextReady");
         }
+
+        @Test
+        void paymentStrategyRegistryHasCardAndSbp(CapturedOutput output) {
+            PaymentStrategyRegistry registry = context.getBean(PaymentStrategyRegistry.class);
+
+            assertThat(registry.getStrategy(PaymentType.CARD)).isInstanceOf(CardPaymentStrategy.class);
+            assertThat(registry.getStrategy(PaymentType.SBP)).isInstanceOf(SbpPaymentStrategy.class);
+            assertThat(output.getAll()).contains(
+                    "[lifecycle] postConstruct  bean=paymentStrategyRegistry");
+        }
     }
 
     @Nested
@@ -164,15 +174,37 @@ class PracticeScenariosTest {
     @TestPropertySource(properties = {
             "spring.main.keep-alive=false",
             "lifecycle.demo.users=0",
-            "lifecycle.practice.value=properties"
+            "lifecycle.practice.value=properties",
+            "payment.retry.max-attempts=7"
     })
     @ExtendWith(OutputCaptureExtension.class)
     class ValueProperties {
 
         @Test
         void constructorSeesBoundMaxAttempts(CapturedOutput output) {
-            assertThat(output.getAll()).contains("[lifecycle] constructor  bean=paymentRetryConstructorProbe");
-            assertThat(output.getAll()).contains("maxAttempts=3");
+            String log = output.getAll();
+            int propertiesConstructor = log.indexOf(
+                    "[lifecycle] constructor  bean=paymentRetryProperties");
+            int populate = log.indexOf(
+                    "[lifecycle] populateBean  bean=paymentRetryProperties");
+            int setter = log.indexOf(
+                    "[lifecycle] setMaxAttempts  bean=paymentRetryProperties");
+            int beforeInit = log.indexOf(
+                    "[lifecycle] postProcessBeforeInitialization  bean=paymentRetryProperties");
+            int probeConstructor = log.indexOf(
+                    "[lifecycle] constructor  bean=paymentRetryConstructorProbe");
+
+            assertThat(propertiesConstructor).isGreaterThanOrEqualTo(0);
+            assertThat(populate).isGreaterThan(propertiesConstructor);
+            assertThat(setter).isGreaterThan(populate);
+            assertThat(beforeInit).isGreaterThan(setter);
+            assertThat(probeConstructor).isGreaterThan(beforeInit);
+            assertThat(log).contains(
+                    "[lifecycle] constructor  bean=paymentRetryProperties  type=PaymentRetryProperties  thread=platform  maxAttempts=3");
+            assertThat(log).contains(
+                    "[lifecycle] setMaxAttempts  bean=paymentRetryProperties  type=PaymentRetryProperties  thread=platform  maxAttempts=7");
+            assertThat(log).contains(
+                    "[lifecycle] constructor  bean=paymentRetryConstructorProbe  type=PaymentRetryConstructorProbe  thread=platform  maxAttempts=7");
         }
     }
 

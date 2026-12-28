@@ -6,7 +6,9 @@
 
 Поле с `@Value` в конструкторе шага 4 ещё не заполнено. Для `int` там значение по умолчанию `0`.
 
-В конспекте ошибка — `PaymentClient` читает `@Value` в конструкторе. В проекте это `PaymentRetryFieldProbe`. Правильный путь: число попыток приходит аргументом конструктора из уже заполненного `PaymentRetryProperties` с `@ConfigurationProperties`.
+В конспекте ошибка — `PaymentClient` читает `@Value` в конструкторе. В проекте это `PaymentRetryFieldProbe`. Правильный путь: число попыток приходит аргументом конструктора из уже заполненного `PaymentRetryProperties` с `@ConfigurationProperties`. Класс `PaymentRetryProperties` подключают аннотацией `@EnableConfigurationProperties(PaymentRetryProperties.class)` на классе `PracticeConfiguration` с `@Configuration`.
+
+`ConfigurationPropertiesBindingPostProcessor` записывает значения из `application.yml` на шаге 7 объекта `PaymentRetryProperties`, в `postProcessBeforeInitialization`. Это не шаг 5: обработчик — обычный **BeanPostProcessor**, а не `InstantiationAwareBeanPostProcessor`. Конструктор `PaymentRetryConstructorProbe` (шаг 4 зависимого объекта) вызывается только после этого.
 
 ## Обычный запуск
 
@@ -35,16 +37,29 @@ cd /mnt/d/Project_infra/greeting-service-infra/lifecycle-jfr
 
 ## Правильная реализация
 
+Аргумент `--payment.retry.max-attempts=7` нужен, чтобы отличить значение из **Environment** от значения по умолчанию 3 в поле класса.
+
 ```bash
 
 cd /mnt/d/Project_infra/greeting-service-infra/lifecycle-jfr
-./gradlew bootRun --args="--lifecycle.practice.value=properties --server.port=8087"
+./gradlew bootRun --args="--lifecycle.practice.value=properties --payment.retry.max-attempts=7 --server.port=8087"
 ```
 
-1. Найдите `[lifecycle] constructor  bean=paymentRetryConstructorProbe`.
-2. Посмотрите деталь `maxAttempts`.
+1. Найдите строки `[lifecycle]` с `bean=paymentRetryProperties`.
+2. Найдите `[lifecycle] constructor  bean=paymentRetryConstructorProbe`.
+3. Сверьте порядок этих строк.
 
 Что должно быть видно.
 
-  - `maxAttempts=3`.
-  - Значение пришло из уже заполненного `PaymentRetryProperties`, а не из поля с `@Value`.
+  - `constructor bean=paymentRetryProperties` с `maxAttempts=3` — шаг 4 объекта настроек, в поле ещё значение по умолчанию.
+  - `populateBean bean=paymentRetryProperties` — шаг 5, `setMaxAttempts` ещё нет.
+  - `setMaxAttempts ... maxAttempts=7`, затем `postProcessBeforeInitialization` — шаг 7, `ConfigurationPropertiesBindingPostProcessor` записал значение из **Environment**.
+  - Затем `constructor bean=paymentRetryConstructorProbe` с `maxAttempts=7` — шаг 4 зависимого объекта. Чтение `application.yml` уже произошло.
+
+Те же шаги есть в JFR в блоке `BEAN`. Повторная печать:
+
+```bash
+
+cd /mnt/d/Project_infra/greeting-service-infra/lifecycle-jfr
+./gradlew printLifecycleJfr
+```

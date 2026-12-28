@@ -1,5 +1,6 @@
 package com.example.lifecycle.jfr;
 
+import com.example.lifecycle.practice.PaymentRetryProperties;
 import org.flywaydb.core.Flyway;
 import org.springframework.aop.framework.Advised;
 import org.springframework.beans.PropertyValues;
@@ -46,7 +47,7 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
     @Override
     public PropertyValues postProcessProperties(PropertyValues propertyValues, Object bean, String beanName) {
         if (interesting(bean, beanName)) {
-            BeanSteps.commit(beanName, bean.getClass(), "populateBean", "");
+            BeanSteps.commit(logName(bean, beanName), bean.getClass(), "populateBean", "");
         }
         return propertyValues;
     }
@@ -61,7 +62,7 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
     @Override
     public Object postProcessBeforeInitialization(Object bean, String beanName) {
         if (interesting(bean, beanName)) {
-            BeanSteps.commit(beanName, bean.getClass(), "postProcessBeforeInitialization", "");
+            BeanSteps.commit(logName(bean, beanName), bean.getClass(), "postProcessBeforeInitialization", "");
         }
         return bean;
     }
@@ -77,7 +78,7 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
     public Object postProcessAfterInitialization(Object bean, String beanName) {
         if (interesting(bean, beanName)) {
             String detail = proxyDetail(bean);
-            BeanSteps.commit(beanName, bean.getClass(), "postProcessAfterInitialization", detail);
+            BeanSteps.commit(logName(bean, beanName), bean.getClass(), "postProcessAfterInitialization", detail);
         }
         return bean;
     }
@@ -93,7 +94,8 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
         if (bean instanceof DataSource
                 || bean instanceof Flyway
                 || bean instanceof PlatformTransactionManager
-                || bean instanceof JdbcOperations) {
+                || bean instanceof JdbcOperations
+                || bean instanceof PaymentRetryProperties) {
             return true;
         }
         return switch (beanName) {
@@ -115,6 +117,21 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
                  "practiceReport" -> true;
             default -> false;
         };
+    }
+
+    /**
+     * Короткое имя в журнале для {@link PaymentRetryProperties}: у {@code @EnableConfigurationProperties}
+     * служебное имя bean длиннее.
+     *
+     * @param bean     объект
+     * @param beanName имя в контейнере
+     * @return имя для строки {@code [lifecycle]}
+     */
+    private String logName(Object bean, String beanName) {
+        if (bean instanceof PaymentRetryProperties) {
+            return PaymentRetryProperties.BEAN_LOG_NAME;
+        }
+        return beanName;
     }
 
     /**
