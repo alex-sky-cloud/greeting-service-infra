@@ -44,7 +44,17 @@ public class PracticeReport implements ApplicationRunner, Ordered {
         System.out.println("=== Практика: BeanDefinition и singleton ===");
         printDefinition(factory, "dataSourceProbeConfig");
         printDefinition(factory, "accountServiceImpl");
+        printDefinition(factory, "orderService");
+        printDefinition(factory, "plainReportFormatter");
+        printDefinition(factory, "customerDao");
+        printDefinition(factory, "notificationService");
+        printDefinition(factory, "tariffService");
         printSingleton("accountServiceImpl", context.getBean("accountServiceImpl"));
+        printSingleton("orderService", context.getBean("orderService"));
+        printSingleton("plainReportFormatter", context.getBean("plainReportFormatter"));
+        printSingleton("customerDao", context.getBean("customerDao"));
+        printSingleton("notificationService", context.getBean("notificationService"));
+        printSingleton("tariffService", context.getBean("tariffService"));
         System.out.println();
     }
 

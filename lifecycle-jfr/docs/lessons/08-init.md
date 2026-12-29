@@ -25,3 +25,13 @@
   - У сервиса `@PostConstruct` проверяет строку счёта `id = 1`: миграции Flyway уже прошли.
   - Миграции выполняет `afterPropertiesSet()` у `flywayInitializer`, поэтому они стоят между before и after этого **bean**.
   - `afterPropertiesSet` у сервиса идёт после `postConstruct` и до `postProcessAfterInitialization`.
+
+Дополнительно по конспекту: `CurrencyRateProvider`.
+
+1. Найдите `[lifecycle] postConstruct  bean=currencyRateProvider` — это ещё шаг 7, метод `validateSettings`.
+2. Сразу после него `[lifecycle] afterPropertiesSet  bean=currencyRateProvider`.
+3. Затем `[lifecycle] startRefresh  bean=currencyRateProvider` — `initMethod` из `@Bean`.
+
+Что должно быть видно.
+
+  - Порядок трёх строк совпадает с конспектом: `@PostConstruct`, затем `afterPropertiesSet()`, затем `startRefresh`.

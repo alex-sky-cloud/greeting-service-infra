@@ -64,7 +64,7 @@ cd /mnt/d/Project_infra/greeting-service-infra/lifecycle-jfr
 
 | Свойство | Значения | Зачем |
 |---|---|---|
-| `lifecycle.practice.bpp` | `off`, `early`, `provider` | ошибка шага 3 и исправление через **ObjectProvider** |
+| `lifecycle.practice.bpp` | `off`, `early`, `provider`, `lazy` | ошибка шага 3, исправление через **ObjectProvider** или `@Lazy` |
 | `lifecycle.practice.constructor-load` | `off`, `constructor`, `ready` | ошибка шага 4 и загрузка после `ApplicationReadyEvent` |
 | `lifecycle.practice.value` | `off`, `field`, `properties` | ошибка шага 5 и `@ConfigurationProperties` |
 

@@ -35,3 +35,16 @@
   - Репозиторий счетов: **proxy** `JdbcAccountRepository$$SpringCGLIB$$0`, **advisor** — `PersistenceExceptionTranslationAdvisor`.
   - `jdbcTemplate` **proxy** не получил.
   - На HTTP-запросе `txActive=true`, в стеке есть `TransactionInterceptor`.
+
+Дополнительно по конспекту.
+
+1. Найдите `[practice] singleton plainReportFormatter` — `advised=false`.
+2. Найдите `[practice] singleton orderService` — `advised=true`.
+3. Найдите `[practice] singleton customerDao` и `[practice] singleton notificationService` — оба `advised=true`.
+
+Что должно быть видно.
+
+  - `PlainReportFormatter` без аннотаций перехвата остаётся исходным объектом.
+  - `OrderService` получает **proxy** из‑за `@Transactional`.
+  - `CustomerDao` — из‑за `@Repository`.
+  - `NotificationService` — из‑за `@Async`.

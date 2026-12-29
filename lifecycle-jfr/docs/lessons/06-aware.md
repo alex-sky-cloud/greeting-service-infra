@@ -22,3 +22,12 @@
 
   - `setBeanName` идёт после `populateBean` и до `postProcessBeforeInitialization`.
   - `setApplicationStartup` вызывает `ApplicationContextAwareProcessor` уже в шаге 7, в фазе before.
+
+Дополнительно по конспекту.
+
+1. Найдите `[lifecycle] setBeanName  bean=orderOutboxWorker` и `name=orderOutboxWorker`.
+2. После `ApplicationReadyEvent` найдите `[lifecycle] processBatch  bean=orderOutboxWorker`.
+
+Что должно быть видно.
+
+  - Имя в журнал попало с шага 6, его не записывали строкой в коде.

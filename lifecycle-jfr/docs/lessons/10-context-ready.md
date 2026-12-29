@@ -25,3 +25,12 @@
   - `contextReady` идёт после `postProcessAfterInitialization` прикладных **bean**.
   - Запросы клиентов идут уже на **virtual**-потоках, а колбэки старта были на **platform**.
   - У `TX methodEnter` на запросе `txActive=true`.
+
+Дополнительно по конспекту.
+
+1. Найдите `[lifecycle] applicationReady  bean=cacheWarmupListener`.
+2. Рядом найдите `[lifecycle] loadActiveTariffsToCache  bean=tariffService`.
+
+Что должно быть видно.
+
+  - Прогрев кэша идёт после шага 9, вызов `TariffService` проходит через **proxy**.

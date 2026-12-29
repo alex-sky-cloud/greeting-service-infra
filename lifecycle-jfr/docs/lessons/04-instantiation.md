@@ -8,7 +8,7 @@
 
 Объект `HikariDataSource` на этом шаге уже есть. **Connection pool** HikariCP при этом ещё не стартует: первый вызов `getConnection()` запустит его позже.
 
-В конспекте ошибка — `this.loadOpenOrders()` из конструктора `OrderService`. В проекте `AccountServiceImpl` вызывает `this.findById(1)`.
+В конспекте ошибка — `this.loadOpenOrders()` из конструктора `OrderService`. Правильный `OrderService` в проекте конструктор только сохраняет зависимости. Ошибочный вызов из конструктора по-прежнему смотрят на `AccountServiceImpl` со свойством `lifecycle.practice.constructor-load=constructor`.
 
 ## Обычный запуск
 

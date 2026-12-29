@@ -23,3 +23,13 @@
 
   - Сначала `preDestroy`, затем `destroy`.
   - Оба шага идут на **platform**-потоке остановки JVM.
+
+Дополнительно по конспекту.
+
+1. Найдите `[lifecycle] preDestroy  bean=auditBuffer`, затем `[lifecycle] destroy  bean=auditBuffer`.
+2. Найдите `[lifecycle] stopRefresh  bean=currencyRateProvider`.
+
+Что должно быть видно.
+
+  - У `AuditBuffer` сначала `@PreDestroy`, затем `DisposableBean.destroy()`.
+  - `stopRefresh` — `destroyMethod` из `@Bean`, после init-методов этого объекта.

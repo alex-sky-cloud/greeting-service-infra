@@ -6,7 +6,7 @@
 
 Поле с `@Value` в конструкторе шага 4 ещё не заполнено. Для `int` там значение по умолчанию `0`.
 
-В конспекте ошибка — `PaymentClient` читает `@Value` в конструкторе. В проекте это `PaymentRetryFieldProbe`. Правильный путь: число попыток приходит аргументом конструктора из уже заполненного `PaymentRetryProperties` с `@ConfigurationProperties`. Класс `PaymentRetryProperties` подключают аннотацией `@EnableConfigurationProperties(PaymentRetryProperties.class)` на классе `PracticeConfiguration` с `@Configuration`.
+В конспекте ошибка — `PaymentClient` читает `@Value` в конструкторе. В проекте этот ошибочный класс — `PaymentRetryFieldProbe`. Правильный `PaymentClient` в проекте совпадает с конспектом: число попыток приходит аргументом конструктора из уже заполненного `PaymentRetryProperties`.
 
 `ConfigurationPropertiesBindingPostProcessor` записывает значения из `application.yml` на шаге 7 объекта `PaymentRetryProperties`, в `postProcessBeforeInitialization`. Это не шаг 5: обработчик — обычный **BeanPostProcessor**, а не `InstantiationAwareBeanPostProcessor`. Конструктор `PaymentRetryConstructorProbe` (шаг 4 зависимого объекта) вызывается только после этого.
 
@@ -55,6 +55,11 @@ cd /mnt/d/Project_infra/greeting-service-infra/lifecycle-jfr
   - `populateBean bean=paymentRetryProperties` — шаг 5, `setMaxAttempts` ещё нет.
   - `setMaxAttempts ... maxAttempts=7`, затем `postProcessBeforeInitialization` — шаг 7, `ConfigurationPropertiesBindingPostProcessor` записал значение из **Environment**.
   - Затем `constructor bean=paymentRetryConstructorProbe` с `maxAttempts=7` — шаг 4 зависимого объекта. Чтение `application.yml` уже произошло.
+
+Дополнительно по конспекту в обычном запуске.
+
+1. Найдите `[lifecycle] constructor  bean=paymentClient` после `setMaxAttempts` у `paymentRetryProperties`.
+2. Сверьте, что в детали `maxAttempts` уже не 0.
 
 Те же шаги есть в JFR в блоке `BEAN`. Повторная печать:
 

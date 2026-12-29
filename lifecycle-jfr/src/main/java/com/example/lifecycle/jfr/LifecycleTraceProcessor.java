@@ -1,5 +1,6 @@
 package com.example.lifecycle.jfr;
 
+import com.example.lifecycle.practice.PaymentGatewayProperties;
 import com.example.lifecycle.practice.PaymentRetryProperties;
 import org.flywaydb.core.Flyway;
 import org.springframework.aop.framework.Advised;
@@ -95,7 +96,11 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
                 || bean instanceof Flyway
                 || bean instanceof PlatformTransactionManager
                 || bean instanceof JdbcOperations
-                || bean instanceof PaymentRetryProperties) {
+                || bean instanceof PaymentRetryProperties
+                || bean instanceof PaymentGatewayProperties) {
+            return true;
+        }
+        if (bean.getClass().getName().startsWith("com.example.lifecycle.practice.")) {
             return true;
         }
         return switch (beanName) {
@@ -130,6 +135,9 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
     private String logName(Object bean, String beanName) {
         if (bean instanceof PaymentRetryProperties) {
             return PaymentRetryProperties.BEAN_LOG_NAME;
+        }
+        if (bean instanceof PaymentGatewayProperties) {
+            return PaymentGatewayProperties.BEAN_LOG_NAME;
         }
         return beanName;
     }

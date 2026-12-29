@@ -26,3 +26,22 @@
   - Через шаг 7 проходят и прикладные, и инфраструктурные **bean**.
   - У `accountServiceImpl` тип на шаге 7 — `AccountServiceImpl`, без `$$SpringCGLIB$$0`.
   - `@PostConstruct` стоит после `postProcessBeforeInitialization` собственного обработчика и до `afterPropertiesSet`.
+
+Дополнительно по конспекту.
+
+1. Найдите `[lifecycle] constructor  bean=currencyDirectory` и тип `CurrencyRepository` в детали: это уже **proxy**.
+2. Найдите `[lifecycle] postConstruct  bean=currencyDirectory` и `codes=[RUB, USD]`.
+3. Найдите `[lifecycle] postConstruct  bean=paymentStrategyRegistry`.
+4. Найдите `[lifecycle] setUrl  bean=paymentGatewayProperties`.
+
+Ошибка без адреса шлюза:
+
+```bash
+
+cd /mnt/d/Project_infra/greeting-service-infra/lifecycle-jfr
+./gradlew bootRun --args="--payment.gateway.url= --server.port=8087"
+```
+
+Что должно быть видно.
+
+  - Приложение не стартует: `@NotBlank` на `url` срабатывает на шаге 7 у `PaymentGatewayProperties`.

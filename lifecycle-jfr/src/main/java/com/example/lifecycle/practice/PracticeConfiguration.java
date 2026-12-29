@@ -2,11 +2,16 @@ package com.example.lifecycle.practice;
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableAsync;
 
 /**
- * Подключает {@link PaymentRetryProperties} к контейнеру.
+ * Подключает настройки практики и {@code @Async} для {@link NotificationService}.
  */
 @Configuration
-@EnableConfigurationProperties(PaymentRetryProperties.class)
+@EnableAsync
+@EnableConfigurationProperties({
+        PaymentRetryProperties.class,
+        PaymentGatewayProperties.class
+})
 public class PracticeConfiguration {
 }

@@ -68,6 +68,42 @@ class PracticeScenariosTest {
             assertThat(output.getAll()).contains(
                     "[lifecycle] postConstruct  bean=paymentStrategyRegistry");
         }
+
+        @Test
+        void conspectExamplesMatchConspect(CapturedOutput output) {
+            String log = output.getAll();
+            Object orderService = context.getBean("orderService");
+            Object formatter = context.getBean("plainReportFormatter");
+            Object customerDao = context.getBean("customerDao");
+            Object notificationService = context.getBean("notificationService");
+            Object tariffService = context.getBean("tariffService");
+            CurrencyDirectory directory = context.getBean(CurrencyDirectory.class);
+            CurrencyRateProvider rates = context.getBean(CurrencyRateProvider.class);
+            OrderOutboxWorker outbox = context.getBean(OrderOutboxWorker.class);
+            PaymentGatewayProperties gateway = context.getBean(PaymentGatewayProperties.class);
+
+            assertThat(orderService).isInstanceOf(Advised.class);
+            assertThat(formatter).isNotInstanceOf(Advised.class);
+            assertThat(customerDao).isInstanceOf(Advised.class);
+            assertThat(notificationService).isInstanceOf(Advised.class);
+            assertThat(tariffService).isInstanceOf(Advised.class);
+            assertThat(directory.getByCode("RUB")).isNotNull();
+            assertThat(rates.getRate("USD")).isNotNull();
+            assertThat(outbox.getBeanName()).isEqualTo("orderOutboxWorker");
+            assertThat(gateway.getUrl()).isNotBlank();
+            assertThat(log).contains("[lifecycle] constructor  bean=orderAuditBeanPostProcessor");
+            assertThat(log).contains("ObjectProvider, OrderService ещё нет");
+            assertThat(log).contains("[lifecycle] setBeanName  bean=orderOutboxWorker");
+            assertThat(log).contains("[lifecycle] postConstruct  bean=currencyDirectory");
+            assertThat(log).contains("[lifecycle] postConstruct  bean=currencyRateProvider");
+            assertThat(log).contains("[lifecycle] afterPropertiesSet  bean=currencyRateProvider");
+            assertThat(log).contains("[lifecycle] startRefresh  bean=currencyRateProvider");
+            assertThat(log).contains("[lifecycle] applicationReady  bean=cacheWarmupListener");
+            assertThat(log.indexOf("[lifecycle] postConstruct  bean=currencyRateProvider"))
+                    .isLessThan(log.indexOf("[lifecycle] afterPropertiesSet  bean=currencyRateProvider"));
+            assertThat(log.indexOf("[lifecycle] afterPropertiesSet  bean=currencyRateProvider"))
+                    .isLessThan(log.indexOf("[lifecycle] startRefresh  bean=currencyRateProvider"));
+        }
     }
 
     @Nested
@@ -126,6 +162,32 @@ class PracticeScenariosTest {
             assertThat(output.getAll()).contains("service=AccountServiceImpl$$SpringCGLIB$$0");
             assertThat(output.getAll()).contains("txActive=true");
             assertThat(output.getAll()).contains("advised=true");
+        }
+    }
+
+    @Nested
+    @SpringBootTest(
+            classes = LifecycleJfrApplication.class,
+            webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+    @TestPropertySource(properties = {
+            "spring.main.keep-alive=false",
+            "lifecycle.demo.users=0",
+            "lifecycle.practice.bpp=lazy"
+    })
+    @ExtendWith(OutputCaptureExtension.class)
+    class LazyBpp {
+
+        @Autowired
+        private ConfigurableApplicationContext context;
+
+        @Test
+        void lazyFieldKeepsOrderServiceProxy(CapturedOutput output) {
+            Object service = context.getBean("orderService");
+
+            assertThat(service).isInstanceOf(Advised.class);
+            assertThat(output.getAll()).contains("[lifecycle] constructor  bean=lazyOrderAuditBeanPostProcessor");
+            assertThat(output.getAll()).contains("@Lazy, OrderService ещё нет");
+            assertThat(output.getAll()).contains("service=OrderService$$SpringCGLIB$$0");
         }
     }
 
@@ -222,6 +284,23 @@ class PracticeScenariosTest {
                     "--lifecycle.practice.value=field"))
                     .hasRootCauseInstanceOf(IllegalStateException.class)
                     .hasRootCauseMessage("Число попыток должно быть положительным");
+        }
+    }
+
+    @Nested
+    class GatewayMissingUrl {
+
+        @Test
+        void blankGatewayUrlStopsStartup() {
+            SpringApplication application = new SpringApplication(LifecycleJfrApplication.class);
+
+            assertThatThrownBy(() -> application.run(
+                    "--spring.main.web-application-type=none",
+                    "--spring.main.keep-alive=false",
+                    "--lifecycle.demo.users=0",
+                    "--payment.gateway.url="))
+                    .rootCause()
+                    .hasMessageContaining("url");
         }
     }
 }

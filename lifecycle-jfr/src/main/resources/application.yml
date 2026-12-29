@@ -63,9 +63,10 @@ lifecycle:
     users: 3
   practice:
     # Практические задания. Значение off оставляет обычный запуск без ошибочных сценариев.
-    # bpp: off | early | provider
+    # bpp: off | early | provider | lazy
     #   early — BeanPostProcessor с Ordered требует AccountService в конструкторе: сервис без proxy.
     #   provider — тот же Ordered, но ObjectProvider: сервис получает proxy.
+    #   lazy — поле OrderService с @Lazy: заглушка на шаге 3, proxy после шага 9.
     bpp: off
     # constructor-load: off | constructor | ready
     #   constructor — findById из конструктора AccountServiceImpl, транзакции нет.
@@ -80,6 +81,10 @@ payment:
   retry:
     # Число повторных попыток для задания шага 5.
     max-attempts: 3
+  gateway:
+    # Адрес шлюза для PaymentGatewayProperties. Пустая строка на старте падает на шаге 7.
+    url: http://127.0.0.1:9
+    timeout: 5s
 
 logging:
   charset:
