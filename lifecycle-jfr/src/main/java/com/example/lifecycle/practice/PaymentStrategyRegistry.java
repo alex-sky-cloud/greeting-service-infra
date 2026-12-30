@@ -13,6 +13,9 @@ import java.util.Map;
  *
  * <p>На шаге 7 {@code @PostConstruct} раскладывает внедрённый список по типу оплаты.
  * Без стратегии для {@link PaymentType#CARD} приложение не стартует.</p>
+ *
+ * <p>Чтобы добавить новый тип оплаты, этот класс не меняйте: константа в {@link PaymentType}
+ * и новый класс-{@link PaymentStrategy}.</p>
  */
 @Component
 public class PaymentStrategyRegistry {
@@ -24,12 +27,27 @@ public class PaymentStrategyRegistry {
     private final Map<PaymentType, PaymentStrategy> strategiesByType = new EnumMap<>(PaymentType.class);
 
     /**
-     * Spring подставляет все bean, которые реализуют {@link PaymentStrategy}.
+     * Принимает все реализации способа оплаты.
      *
-     * @param strategies все реализации способа оплаты
+     * <p>Параметр {@code strategies} — место, где контейнер собирает реализации.</p>
+     *
+     * <p>Тип элемента списка — {@link PaymentStrategy}. Контейнер ищет все bean этого типа
+     * и передаёт их списком. Класс список не заполняет и {@code @Order} не использует.</p>
+     *
+     * @param strategies все bean, которые реализуют {@link PaymentStrategy}
      */
     public PaymentStrategyRegistry(List<PaymentStrategy> strategies) {
+
+        // Контейнер уже собрал все bean типа PaymentStrategy.
         this.strategies = strategies;
+
+        System.out.println("[startup] конструктор PaymentStrategyRegistry получил List<PaymentStrategy>.");
+
+        for (PaymentStrategy strategy : strategies) {
+
+            System.out.println("[startup] собран  beanClass=" + strategy.getClass().getName()
+                    + "  paymentType=" + strategy.getPaymentType());
+        }
     }
 
     /**
@@ -37,12 +55,12 @@ public class PaymentStrategyRegistry {
      */
     @PostConstruct
     public void registerStrategies() {
-        // Раскладываем стратегии по типу оплаты
+
         for (PaymentStrategy strategy : strategies) {
+
             strategiesByType.put(strategy.getPaymentType(), strategy);
         }
 
-        // Без стратегии для карт приложение не должно стартовать
         if (!strategiesByType.containsKey(PaymentType.CARD)) {
             throw new IllegalStateException("Нет стратегии оплаты для типа CARD");
         }

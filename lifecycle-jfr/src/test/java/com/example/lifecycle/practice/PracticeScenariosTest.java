@@ -67,6 +67,10 @@ class PracticeScenariosTest {
             assertThat(registry.getStrategy(PaymentType.SBP)).isInstanceOf(SbpPaymentStrategy.class);
             assertThat(output.getAll()).contains(
                     "[lifecycle] postConstruct  bean=paymentStrategyRegistry");
+            assertThat(output.getAll()).contains(
+                    "[startup] конструктор PaymentStrategyRegistry получил List<PaymentStrategy>.");
+            assertThat(output.getAll()).contains("paymentType=CARD");
+            assertThat(output.getAll()).contains("paymentType=SBP");
         }
 
         @Test
@@ -103,6 +107,12 @@ class PracticeScenariosTest {
                     .isLessThan(log.indexOf("[lifecycle] afterPropertiesSet  bean=currencyRateProvider"));
             assertThat(log.indexOf("[lifecycle] afterPropertiesSet  bean=currencyRateProvider"))
                     .isLessThan(log.indexOf("[lifecycle] startRefresh  bean=currencyRateProvider"));
+            assertThat(log).contains("[startup] собран  key=PRACTICE");
+            assertThat(log).contains("[startup] собран  key=BEAN_POST_PROCESSOR_CHAIN");
+            assertThat(log).contains("[startup] yaml  key=PRACTICE");
+            assertThat(log).contains("[startup] печатаем key=PRACTICE");
+            assertThat(log.indexOf("[startup] печатаем key=PRACTICE"))
+                    .isLessThan(log.indexOf("[startup] печатаем key=BEAN_POST_PROCESSOR_CHAIN"));
         }
     }
 

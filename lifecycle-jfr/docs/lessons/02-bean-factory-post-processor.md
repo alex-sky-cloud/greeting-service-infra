@@ -1,5 +1,7 @@
 # Шаг 2. BeanFactoryPostProcessor
 
+Прочитайте теорию в конспекте «Жизненный цикл bean в Spring + только Spring», шаг 2. Затем выполните практическое задание в этом файле.
+
 После шага 1 `AbstractApplicationContext.refresh()` вызывает обработчики определений в две очереди.
 
 Очередь 1. `ConfigurationClassPostProcessor` реализует `BeanDefinitionRegistryPostProcessor`. Он читает `@Configuration`, `@ComponentScan`, `@Import`, `@Bean`, сканирует пакеты и регистрирует новые **BeanDefinition** прикладных классов. Объектов этих классов всё ещё нет.

@@ -61,6 +61,22 @@ lifecycle:
   demo:
     # Собственное свойство демонстрации: сколько клиентов user-N запускает ConcurrentAccountRequests.
     users: 3
+    # Сколько раз повторять HTTP-запрос, пока Tomcat не примет соединение.
+    http-max-attempts: 10
+    # Пауза между повторными HTTP-запросами.
+    http-retry-pause: 100ms
+  startup:
+    # Ключи StartupReportKey в порядке печати после старта.
+    # Новый отчёт: константа в enum, строка здесь, новый класс StartupReport. ConcurrentAccountRequests не трогать.
+    reports:
+      - PRACTICE
+      - BEAN_POST_PROCESSOR_CHAIN
+    # Имена bean, у которых отчёт BEAN_POST_PROCESSOR_CHAIN печатает advisors.
+    proxied-beans:
+      - jdbcAccountRepository
+      - accountServiceImpl
+      - paymentRepository
+      - jdbcTemplate
   practice:
     # Практические задания. Значение off оставляет обычный запуск без ошибочных сценариев.
     # bpp: off | early | provider | lazy

@@ -3,10 +3,9 @@ package com.example.lifecycle.demo;
 import com.example.lifecycle.jfr.PrintLifecycleRecording;
 import jdk.jfr.Recording;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.core.annotation.Order;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -16,7 +15,9 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -24,6 +25,10 @@ import java.util.concurrent.ThreadFactory;
 
 /**
  * После старта контекста несколько клиентов одновременно читают свой счёт и его платежи.
+ *
+ * <p>Прочитайте теорию в конспекте «Жизненный цикл bean в Spring + только Spring», шаги 1–11.
+ * Затем выполните практическое задание в этом классе: запустите приложение и читайте консоль.
+ * Этот класс печатает отчёты и JFR по всем шагам, затем запросы клиентов на шаге 10.</p>
  *
  * <ul>
  *     <li>каждый клиент — виртуальный поток из {@code Executors.newThreadPerTaskExecutor};</li>
@@ -33,48 +38,74 @@ import java.util.concurrent.ThreadFactory;
  *     <li>после ответов запись JFR выгружается и печатается порядок шагов жизненного цикла.</li>
  * </ul>
  *
- * <p>{@code @Order(2)}: этот runner идёт после {@link BeanPostProcessorChain} ({@code @Order(1)}), чтобы вывод
- * {@code [bpp]} и {@code [proxy]} не перемешался с ответами клиентов.</p>
+ * <p>Это единственный {@code ApplicationRunner} после старта. Отчёты он не перечисляет сам.
+ * Контейнер передаёт все {@link StartupReport}. Порядок ключей приходит из {@link StartupProperties},
+ * то есть из {@code application.yml}.</p>
+ *
+ * <p>Чтобы добавить новый тип отчёта, этот класс не меняйте: константа в {@link StartupReportKey},
+ * строка в yaml и новый класс-{@link StartupReport}.</p>
  */
 @Component
-@Order(2)
 public class ConcurrentAccountRequests implements ApplicationRunner {
 
-    private static final int MAX_ATTEMPTS = 10;
+    private final ObjectProvider<WebServerApplicationContext> webServerContext;
 
-    private static final Duration RETRY_PAUSE = Duration.ofMillis(100);
-
-    private final int serverPort;
-
-    private final int users;
+    private final DemoProperties demoProperties;
 
     private final Recording recording;
 
+    private final StartupProperties startupProperties;
+
+    private final Map<StartupReportKey, StartupReport> reportsByKey;
+
     /**
-     * Принимает порт сервера, число клиентов и открытую запись JFR.
+     * Принимает веб-контекст, настройки демонстрации, запись JFR, список отчётов и порядок ключей.
      *
-     * @param serverPort порт Tomcat
-     * @param users      сколько клиентов имитировать
-     * @param recordingProvider запись из {@code main}; в тесте её может не быть
+     * <p>Параметр {@code startupReports} — место, где контейнер собирает реализации.
+     * Тип элемента списка — {@link StartupReport}. Контейнер ищет все bean этого типа
+     * и передаёт их списком. Класс список не заполняет.</p>
+     *
+     * <p>Порядок печати берётся из {@code startupProperties.getReports()}.
+     * Это список {@link StartupReportKey} из yaml, не имена bean и не {@code @Order}.</p>
+     *
+     * <p>Порт Tomcat класс не читает через {@code @Value}. Его отдаёт уже запущенный веб-сервер.</p>
+     *
+     * @param webServerContext   контекст с Tomcat, если веб-сервер запущен
+     * @param demoProperties     число клиентов и повтор HTTP из yaml
+     * @param recordingProvider  запись из {@code main}; в тесте её может не быть
+     * @param startupReports     все bean типа {@link StartupReport}
+     * @param startupProperties  ключи и порядок из {@code application.yml}
      */
     public ConcurrentAccountRequests(
-            @Value("${server.port}") int serverPort,
-            @Value("${lifecycle.demo.users}") int users,
-            ObjectProvider<Recording> recordingProvider) {
-        this.serverPort = serverPort;
-        this.users = users;
+            ObjectProvider<WebServerApplicationContext> webServerContext,
+            DemoProperties demoProperties,
+            ObjectProvider<Recording> recordingProvider,
+            List<StartupReport> startupReports,
+            StartupProperties startupProperties) {
+
+        this.webServerContext = webServerContext;
+        this.demoProperties = demoProperties;
         this.recording = recordingProvider.getIfAvailable();
+        this.startupProperties = startupProperties;
+
+        // Контейнер уже собрал все bean типа StartupReport. Ключ каждого — getKey(), не имя bean.
+        this.reportsByKey = mapByKey(startupReports);
+
+        printCollectedReports("конструктор ConcurrentAccountRequests получил List<StartupReport> от контейнера");
     }
 
     /**
-     * Запускает клиентов, ждёт ответы, печатает JFR.
+     * Печатает отчёты по ключам из yaml, запускает клиентов, печатает JFR.
      *
      * @param args аргументы командной строки, не используются
      * @throws Exception если запрос или выгрузка записи не удались
      */
     @Override
     public void run(ApplicationArguments args) throws Exception {
-        if (users > 0) {
+
+        printStartupReports();
+
+        if (demoProperties.getUsers() > 0) {
             runClients();
         }
 
@@ -84,7 +115,9 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
 
         // Выгружаем буфер, не останавливая запись: приложение остаётся слушать порт.
         Path recordingFile = recording.getDestination();
+
         recording.dump(recordingFile);
+
         try {
             PrintLifecycleRecording.print(recordingFile);
         } catch (Exception failure) {
@@ -94,26 +127,104 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
     }
 
     /**
+     * Раскладывает реализации по ключу enum.
+     *
+     * @param startupReports все реализации, которые собрал контейнер
+     * @return карта ключ → обработчик
+     */
+    private Map<StartupReportKey, StartupReport> mapByKey(List<StartupReport> startupReports) {
+
+        Map<StartupReportKey, StartupReport> byKey = new EnumMap<>(StartupReportKey.class);
+
+        for (StartupReport report : startupReports) {
+
+            StartupReportKey key = report.getKey();
+            StartupReport previous = byKey.put(key, report);
+
+            if (previous != null) {
+                throw new IllegalStateException("Два обработчика для ключа " + key);
+            }
+        }
+
+        return byKey;
+    }
+
+    /**
+     * Печатает, какие реализации контейнер собрал и какой порядок задал yaml.
+     *
+     * @param when момент: конструктор или вызов после старта
+     */
+    private void printCollectedReports(String when) {
+
+        System.out.println();
+        System.out.println("[startup] " + when);
+        System.out.println("[startup] ключ — StartupReportKey из getKey(), не имя bean.");
+
+        for (Map.Entry<StartupReportKey, StartupReport> entry : reportsByKey.entrySet()) {
+
+            System.out.println("[startup] собран  key=" + entry.getKey()
+                    + "  class=" + entry.getValue().getClass().getName());
+        }
+
+        for (StartupReportKey key : startupProperties.getReports()) {
+
+            System.out.println("[startup] yaml  key=" + key);
+        }
+    }
+
+    /**
+     * Сначала показывает собранные реализации, затем печатает отчёты в порядке yaml.
+     *
+     * <p>Чтобы добавить новый тип, этот метод не меняйте: константа в {@link StartupReportKey},
+     * строка в yaml и новый класс-{@link StartupReport}.</p>
+     */
+    private void printStartupReports() {
+
+        printCollectedReports("после старта контейнера печатаем отчёты по ключам из application.yml");
+
+        for (StartupReportKey key : startupProperties.getReports()) {
+
+            StartupReport report = reportsByKey.get(key);
+
+            if (report == null) {
+                throw new IllegalStateException(
+                        "Нет обработчика для ключа " + key
+                                + ". Контейнер собрал " + reportsByKey.keySet());
+            }
+
+            System.out.println("[startup] печатаем key=" + key);
+            report.print();
+        }
+    }
+
+    /**
      * Запускает виртуальные потоки клиентов и печатает ответы.
      *
      * @throws Exception если запрос не удался
      */
     private void runClients() throws Exception {
+
         ThreadFactory namedVirtual = Thread.ofVirtual().name("user-", 1).factory();
 
         try (ExecutorService executor = Executors.newThreadPerTaskExecutor(namedVirtual)) {
+
             HttpClient client = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(5))
                     .build();
 
             List<Future<List<String>>> answers = new ArrayList<>();
+            int users = demoProperties.getUsers();
+
             for (int number = 1; number <= users; number++) {
+
                 long accountId = number;
                 answers.add(executor.submit(() -> readAccountAndPayments(client, accountId)));
             }
 
             for (Future<List<String>> answer : answers) {
+
                 for (String line : answer.get()) {
+
                     System.out.println("[demo] " + line);
                 }
             }
@@ -129,8 +240,10 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
      * @throws Exception ошибка HTTP после нескольких попыток
      */
     private List<String> readAccountAndPayments(HttpClient client, long accountId) throws Exception {
+
         String account = getWithRetry(client, "/accounts/" + accountId);
         String payments = getWithRetry(client, "/accounts/" + accountId + "/payments");
+
         return List.of(account, payments);
     }
 
@@ -143,15 +256,21 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
      * @throws Exception ошибка HTTP после нескольких попыток
      */
     private String getWithRetry(HttpClient client, String path) throws Exception {
+
         Exception last = null;
-        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        int maxAttempts = demoProperties.getHttpMaxAttempts();
+        Duration retryPause = demoProperties.getHttpRetryPause();
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+
             try {
                 return get(client, path);
             } catch (Exception failure) {
                 last = failure;
-                Thread.sleep(RETRY_PAUSE);
+                Thread.sleep(retryPause);
             }
         }
+
         throw last;
     }
 
@@ -164,16 +283,36 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
      * @throws Exception ошибка HTTP
      */
     private String get(HttpClient client, String path) throws Exception {
+
+        int serverPort = serverPort();
         URI uri = URI.create("http://127.0.0.1:" + serverPort + path);
+
         HttpRequest request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(10))
                 .GET()
                 .build();
 
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
         return Thread.currentThread().getName()
                 + "  GET " + path
                 + "  " + response.statusCode()
                 + "  " + response.body();
+    }
+
+    /**
+     * Фактический порт уже запущенного Tomcat.
+     *
+     * @return порт, который слушает веб-сервер
+     */
+    private int serverPort() {
+
+        WebServerApplicationContext context = webServerContext.getIfAvailable();
+
+        if (context == null || context.getWebServer() == null) {
+            throw new IllegalStateException("Веб-сервер не запущен, порт взять негде");
+        }
+
+        return context.getWebServer().getPort();
     }
 }

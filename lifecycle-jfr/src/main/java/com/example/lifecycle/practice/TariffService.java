@@ -1,0 +1,22 @@
+package com.example.lifecycle.practice;
+
+import com.example.lifecycle.jfr.BeanSteps;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Тарифы из конспекта шага 10.
+ *
+ * <p>Прогрев кэша вызывает слушатель после {@code ApplicationReadyEvent}, через proxy.</p>
+ */
+@Service
+public class TariffService {
+
+    /**
+     * Вызов снаружи идёт через proxy, созданный на шаге 9.
+     */
+    @Transactional(readOnly = true)
+    public void loadActiveTariffsToCache() {
+        BeanSteps.commit("tariffService", getClass(), "loadActiveTariffsToCache", "");
+    }
+}

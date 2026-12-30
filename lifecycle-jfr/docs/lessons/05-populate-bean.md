@@ -1,5 +1,7 @@
 # Шаг 5. populateBean
 
+Прочитайте теорию в конспекте «Жизненный цикл bean в Spring + только Spring», шаг 5. Затем выполните практическое задание в этом файле.
+
 После шага 4 объект уже создан, но зависимости не из конструктора ещё не подставлены. Шаг 5 заполняет поля и setter-методы с `@Autowired`, `@Inject`, `@Value` и `@Resource`.
 
 Метод вызывают только обработчики `InstantiationAwareBeanPostProcessor`. Обычный **BeanPostProcessor** без этого интерфейса в `populateBean` не попадает. В проекте `LifecycleTraceProcessor` реализует `InstantiationAwareBeanPostProcessor`, поэтому в журнале есть строка `populateBean`.

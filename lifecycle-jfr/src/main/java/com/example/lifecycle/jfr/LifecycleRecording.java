@@ -37,7 +37,9 @@ public final class LifecycleRecording {
      * @throws IOException если каталог файла нельзя создать
      */
     public static Recording start(Path destination) throws IOException {
+
         Path parent = destination.getParent();
+
         if (parent != null) {
             Files.createDirectories(parent);
         }

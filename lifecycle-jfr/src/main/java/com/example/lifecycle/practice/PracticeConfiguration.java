@@ -11,7 +11,8 @@ import org.springframework.scheduling.annotation.EnableAsync;
 @EnableAsync
 @EnableConfigurationProperties({
         PaymentRetryProperties.class,
-        PaymentGatewayProperties.class
+        PaymentGatewayProperties.class,
+        PracticeProperties.class
 })
 public class PracticeConfiguration {
 }

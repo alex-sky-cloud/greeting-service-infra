@@ -4,6 +4,7 @@ import com.example.lifecycle.domain.dto.AccountResponse;
 import com.example.lifecycle.jfr.BeanSteps;
 import com.example.lifecycle.jfr.TransactionJfrSynchronization;
 import com.example.lifecycle.jfr.TransactionSteps;
+import com.example.lifecycle.practice.PracticeProperties;
 import com.example.lifecycle.repository.AccountRepository;
 import com.example.lifecycle.service.AccountService;
 import jakarta.annotation.PostConstruct;
@@ -11,7 +12,6 @@ import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.BeanNameAware;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationStartupAware;
 import org.springframework.core.metrics.ApplicationStartup;
 import org.springframework.core.metrics.StartupStep;
@@ -56,18 +56,20 @@ public class AccountServiceImpl
     /**
      * Создаёт сервис. Зависимость уже передана, callbacks жизненного цикла ещё не вызывались.
      *
-     * @param accounts         репозиторий счетов
-     * @param constructorLoad  {@code constructor} — вызвать {@code findById} из конструктора;
-     *                         любое другое значение оставляет конструктор без запроса к базе
+     * @param accounts            репозиторий счетов
+     * @param practiceProperties  {@code constructor} в {@code constructor-load} — вызвать {@code findById}
+     *                            из конструктора; любое другое значение оставляет конструктор без запроса к базе
      */
     public AccountServiceImpl(
             AccountRepository accounts,
-            @Value("${lifecycle.practice.constructor-load:off}") String constructorLoad) {
+            PracticeProperties practiceProperties) {
+
         this.accounts = accounts;
+
         BeanSteps.commit(beanName, getClass(), "constructor",
                 "AccountRepository type=" + accounts.getClass().getSimpleName());
 
-        if (CONSTRUCTOR_LOAD.equals(constructorLoad)) {
+        if (CONSTRUCTOR_LOAD.equals(practiceProperties.getConstructorLoad())) {
             loadAccountsFromConstructor();
         }
     }

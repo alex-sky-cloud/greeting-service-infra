@@ -1,24 +1,25 @@
 package com.example.lifecycle.practice;
 
+import com.example.lifecycle.demo.StartupReport;
+import com.example.lifecycle.demo.StartupReportKey;
 import org.springframework.aop.framework.Advised;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.core.Ordered;
 import org.springframework.stereotype.Component;
 
 /**
- * Печатает после старта, какой класс записан в {@code BeanDefinition} и какой объект лежит в контейнере.
+ * Печатает, какой класс записан в {@code BeanDefinition} и какой объект лежит в контейнере.
  *
  * <p>Нужен для шагов 2 и 3: у {@code @Configuration} в определении уже CGLIB-подкласс, а у сервиса подкласс
  * появляется только как AOP-proxy после шага 9.</p>
+ *
+ * <p>Этот класс отвечает за ключ {@link StartupReportKey#PRACTICE}.
+ * Чтобы добавить другой тип отчёта, этот класс не меняйте: новая константа в {@link StartupReportKey},
+ * строка в {@code application.yml} и новый класс-{@link StartupReport}.</p>
  */
 @Component
-public class PracticeReport implements ApplicationRunner, Ordered {
-
-    private static final int RUNNER_ORDER = 0;
+public class PracticeReport implements StartupReport {
 
     private final ConfigurableApplicationContext context;
 
@@ -28,20 +29,31 @@ public class PracticeReport implements ApplicationRunner, Ordered {
      * @param context текущий {@code ApplicationContext}
      */
     public PracticeReport(ConfigurableApplicationContext context) {
+
         this.context = context;
     }
 
     /**
-     * Печатает определения и факт наличия AOP-proxy у {@code accountServiceImpl}.
+     * Ключ этого отчёта.
      *
-     * @param args аргументы командной строки, не используются
+     * @return {@link StartupReportKey#PRACTICE}
      */
     @Override
-    public void run(ApplicationArguments args) {
+    public StartupReportKey getKey() {
+        return StartupReportKey.PRACTICE;
+    }
+
+    /**
+     * Печатает определения и факт наличия AOP-proxy у сервисов из конспекта.
+     */
+    @Override
+    public void print() {
+
         ConfigurableListableBeanFactory factory = context.getBeanFactory();
 
         System.out.println();
         System.out.println("=== Практика: BeanDefinition и singleton ===");
+
         printDefinition(factory, "dataSourceProbeConfig");
         printDefinition(factory, "accountServiceImpl");
         printDefinition(factory, "orderService");
@@ -49,6 +61,7 @@ public class PracticeReport implements ApplicationRunner, Ordered {
         printDefinition(factory, "customerDao");
         printDefinition(factory, "notificationService");
         printDefinition(factory, "tariffService");
+
         printSingleton("accountServiceImpl", context.getBean("accountServiceImpl"));
         printSingleton("orderService", context.getBean("orderService"));
         printSingleton("plainReportFormatter", context.getBean("plainReportFormatter"));
@@ -59,24 +72,15 @@ public class PracticeReport implements ApplicationRunner, Ordered {
     }
 
     /**
-     * {@code 0} — раньше {@code BeanPostProcessorChain} и HTTP-клиентов, чтобы строки {@code [practice]}
-     * не перемешались с {@code [bpp]} и {@code [demo]}.
-     *
-     * @return порядок runner
-     */
-    @Override
-    public int getOrder() {
-        return RUNNER_ORDER;
-    }
-
-    /**
      * Печатает класс, записанный в {@code BeanDefinition}.
      *
      * @param factory  фабрика бинов
      * @param beanName имя бина
      */
     private void printDefinition(ConfigurableListableBeanFactory factory, String beanName) {
+
         BeanDefinition definition = factory.getBeanDefinition(beanName);
+
         System.out.println("[practice] BeanDefinition " + beanName
                 + "  beanClass=" + simpleName(definition.getBeanClassName()));
     }
@@ -88,12 +92,15 @@ public class PracticeReport implements ApplicationRunner, Ordered {
      * @param bean     объект из контейнера
      */
     private void printSingleton(String beanName, Object bean) {
+
         String advised;
+
         if (bean instanceof Advised) {
             advised = "true";
         } else {
             advised = "false";
         }
+
         System.out.println("[practice] singleton " + beanName
                 + "  class=" + bean.getClass().getSimpleName()
                 + "  advised=" + advised);
@@ -106,13 +113,17 @@ public class PracticeReport implements ApplicationRunner, Ordered {
      * @return простое имя
      */
     private static String simpleName(String typeName) {
+
         if (typeName == null) {
             return "null";
         }
+
         int cut = typeName.lastIndexOf('.');
+
         if (cut < 0) {
             return typeName;
         }
+
         return typeName.substring(cut + 1);
     }
 }

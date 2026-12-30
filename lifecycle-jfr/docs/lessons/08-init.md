@@ -1,5 +1,7 @@
 # Шаг 8. Init
 
+Прочитайте теорию в конспекте «Жизненный цикл bean в Spring + только Spring», шаг 8. Затем выполните практическое задание в этом файле.
+
 Шаг 8 — метод `invokeInitMethods`. Контейнер вызывает сначала `afterPropertiesSet()`, если класс реализует `InitializingBean`, затем custom init-method из `@Bean(initMethod = "...")`.
 
 Метод с `@PostConstruct` сюда не входит: его уже вызвал `CommonAnnotationBeanPostProcessor` на шаге 7.

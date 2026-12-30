@@ -13,8 +13,11 @@ import java.nio.file.Path;
  *
  * <ul>
  *     <li>до {@code run} включается запись JFR с узким набором событий;</li>
- *     <li>{@link FlightRecorderApplicationStartup} пишет шаги контейнера: {@code refresh}, разбор {@code @Configuration},
- *     {@code spring.beans.instantiate};</li>
+ *     <li>{@link FlightRecorderApplicationStartup} пишет шаги контейнера:
+ *      <ul>{@code refresh},</ul>
+ *      <ul>разбор {@code @Configuration},</ul>
+ *      <ul>{@code spring.beans.instantiate};</ul>
+ *     </li>
  *     <li>обычный стек Spring MVC + JDBC + Flyway + PostgreSQL, без WebFlux;</li>
  *     <li>виртуальные потоки включены свойством {@code spring.threads.virtual.enabled}.</li>
  * </ul>
@@ -32,6 +35,7 @@ public class LifecycleJfrApplication {
         // IntelliJ читает консоль как UTF-8; без этого JVM на Windows пишет системной страницей.
         ConsoleUtf8.install();
 
+        //путь к файлу, в который пишется stackTrace
         Path recordingFile = Path.of(System.getProperty("lifecycle.jfr", "build/lifecycle.jfr"));
 
         // Запись должна начаться до refresh контекста, иначе шаги instantiate не попадут в файл.

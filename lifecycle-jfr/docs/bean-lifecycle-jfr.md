@@ -93,6 +93,47 @@ JFR сам не знает о Spring. Spring пишет в запись JFR св
 
 В `LifecycleJfrApplication` порядок такой: сначала открывается запись JFR, затем вызывается `setApplicationStartup`, затем `run`. Если включить запись после `refresh`, шаги `spring.beans.instantiate` в файл не попадут.
 
+```java
+
+Recording recording = LifecycleRecording.start(recordingFile);
+SpringApplication application = new SpringApplication(LifecycleJfrApplication.class);
+application.setApplicationStartup(new FlightRecorderApplicationStartup());
+application.run(args);
+```
+
+Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/LifecycleJfrApplication.java`.
+
+Комментарий над `LifecycleRecording.start` в этом классе тот же: запись должна начаться до `refresh` контекста, иначе шаги `instantiate` не попадут в файл.
+
+Сама запись включает событие Spring, из которого потом печатают строки `STARTUP`:
+
+```java
+
+recording.enable("org.springframework.core.metrics.jfr.FlightRecorderStartupEvent")
+        .withStackTrace();
+```
+
+Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/LifecycleRecording.java`.
+
+После старта **bean** `ConcurrentAccountRequests` выгружает `build/lifecycle.jfr` и печатает блок `=== JFR: жизненный цикл бина ===`.
+
+```java
+
+recording.dump(recordingFile);
+PrintLifecycleRecording.print(recordingFile);
+```
+
+Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/demo/ConcurrentAccountRequests.java`.
+
+Печать берёт поле `name` события и пишет его в консоль с префиксом `STARTUP`:
+
+```java
+
+System.out.println("STARTUP  " + name + (tags.isEmpty() ? "" : "  " + tags));
+```
+
+Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/PrintLifecycleRecording.java`.
+
 Шаг `spring.beans.instantiate` отмечает создание **bean** и его зависимостей.
 
 - Источник: https://docs.spring.io/spring-framework/reference/core/appendix/application-startup-steps.html
@@ -213,12 +254,27 @@ JFR сам не знает о Spring. Spring пишет в запись JFR св
 | `GET /accounts/{id}` | `AccountController` | `JdbcTemplate` в `JdbcAccountRepository` |
 | `GET /accounts/{id}/payments` | `PaymentController` | Spring Data JPA в `PaymentRepository` |
 
-После строки `Started LifecycleJfrApplication` Spring Boot вызывает два `ApplicationRunner`. Порядок задаёт `@Order`: меньшее число идёт раньше.
+После строки `Started LifecycleJfrApplication` Spring Boot вызывает один `ApplicationRunner` — `ConcurrentAccountRequests`.
 
-1. `BeanPostProcessorChain` с `@Order(1)` печатает порядок всех `BeanPostProcessor` и **advisors** у **proxy** (раздел 6).
-2. `ConcurrentAccountRequests` с `@Order(2)` создаёт `Executors.newThreadPerTaskExecutor` на фабрике виртуальных потоков с именами `user-1`, `user-2`, `user-3`. Каждый поток запрашивает свой счёт, затем платежи этого счёта. После ответов запись выгружается в `build/lifecycle.jfr` и печатается в консоль.
+Отчёты в консоль этот класс не перечисляет сам. В конструктор контейнер передаёт `List<StartupReport>`: все **bean**, которые реализуют интерфейс. Какой ключ у реализации, говорит метод `getKey()`: константа enum `StartupReportKey`, не имя **bean**. Порядок печати читается из `application.yml` в список `lifecycle.startup.reports`. Spring превращает строки yaml в тот же enum. Это видно в консоли: строки `[startup] собран` и `[startup] yaml`.
 
-Без `@Order` у обоих runner был бы порядок `Ordered.LOWEST_PRECEDENCE`, и Spring не гарантировал бы, какой из них выполнится первым. Тогда вывод `[bpp]` мог бы перемешаться с ответами клиентов. На порядок создания **bean** и на цепочку `BeanPostProcessor` число в `@Order` не влияет.
+Новый отчёт: константа в `StartupReportKey`, строка в yaml и новый класс. `ConcurrentAccountRequests` не меняют.
+
+Источник: https://docs.spring.io/spring-framework/reference/core/beans/annotation-config/autowired.html
+
+**Цитата:**
+
+> You can also instruct Spring to provide all beans of a particular type from the `ApplicationContext` by adding the `@Autowired` annotation to a field or method that expects an array of that type
+>
+> The same applies for typed collections
+
+**Перевод:**
+
+> Spring можно попросить отдать все bean нужного типа из `ApplicationContext`: для этого `@Autowired` ставят на поле или метод, который ждёт массив этого типа.
+>
+> То же самое действует для типизированных коллекций.
+
+Затем класс создаёт `Executors.newThreadPerTaskExecutor` на фабрике виртуальных потоков с именами `user-1`, `user-2`, `user-3`. Каждый поток запрашивает свой счёт, затем платежи этого счёта. После ответов запись выгружается в `build/lifecycle.jfr` и печатается в консоль.
 
 После этого приложение продолжает слушать порт 8086.
 
