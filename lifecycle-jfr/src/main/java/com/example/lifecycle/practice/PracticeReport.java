@@ -75,7 +75,7 @@ public class PracticeReport implements StartupReport {
      * Печатает класс, записанный в {@code BeanDefinition}.
      *
      * @param factory  фабрика бинов
-     * @param beanName имя бина
+     * @param beanName имя bean
      */
     private void printDefinition(ConfigurableListableBeanFactory factory, String beanName) {
 
@@ -88,7 +88,7 @@ public class PracticeReport implements StartupReport {
     /**
      * Печатает класс singleton и, AOP-proxy это или нет.
      *
-     * @param beanName имя бина
+     * @param beanName имя bean
      * @param bean     объект из контейнера
      */
     private void printSingleton(String beanName, Object bean) {

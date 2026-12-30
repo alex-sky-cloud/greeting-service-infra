@@ -12,12 +12,12 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Печатает из {@code .jfr} только шаги, которые подтверждают жизненный цикл бина.
+ * Печатает из {@code .jfr} только шаги, которые подтверждают жизненный цикл bean.
  *
  * <ul>
  *     <li>Spring {@code FlightRecorderStartupEvent} — {@code spring.context.refresh}, разбор {@code @Configuration},
  *     {@code spring.beans.instantiate} для {@code dataSource}, {@code flyway}, {@code accountServiceImpl};</li>
- *     <li>{@link BeanStepEvent} — колбэки конструктора, {@code BeanPostProcessor}, {@code @PostConstruct};</li>
+ *     <li>{@link BeanStepEvent} — callback конструктора, {@code BeanPostProcessor}, {@code @PostConstruct};</li>
  *     <li>{@link TransactionStepEvent} — вход в {@code @Transactional} и {@code commit};</li>
  *     <li>{@code jdk.VirtualThreadStart} — потоки {@code user-1} … {@code user-3}.</li>
  * </ul>
@@ -100,7 +100,7 @@ public final class PrintLifecycleRecording {
     }
 
     /**
-     * Печатает шаг Spring, если это общая фаза контекста или instantiate нужного бина.
+     * Печатает шаг Spring, если это общая фаза контекста или instantiate нужного bean.
      *
      * @param event событие {@code FlightRecorderStartupEvent}
      * @return {@code true}, если строка напечатана
@@ -123,7 +123,7 @@ public final class PrintLifecycleRecording {
     }
 
     /**
-     * Печатает своё событие с полями {@code step}/{@code phase}, имя бина или метода, тип.
+     * Печатает своё событие с полями {@code step}/{@code phase}, имя bean или метода, тип.
      *
      * @param event событие
      * @param kind  {@code BEAN} или {@code TX}
@@ -204,8 +204,8 @@ public final class PrintLifecycleRecording {
      * Проверяет тег {@code beanName} без ложных совпадений вроде {@code dataSourceHealth}.
      *
      * @param tagsLower теги в нижнем регистре
-     * @param beanName  имя бина в нижнем регистре
-     * @return {@code true}, если это именно этот бин
+     * @param beanName  имя bean в нижнем регистре
+     * @return {@code true}, если это именно этот bean
      */
     private static boolean namedBean(String tagsLower, String beanName) {
         String prefix = "beanname=" + beanName;

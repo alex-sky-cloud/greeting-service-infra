@@ -15,7 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * Вариант шага 3 из конспекта: поле {@link OrderService} с {@code @Lazy}.
  *
- * <p>На шаге 3 в поле лежит заглушка-прокси, не готовый сервис.
+ * <p>На шаге 3 в поле лежит заглушка-proxy, не готовый сервис.
  * Первый вызов метода ищет bean уже после шага 9.</p>
  */
 @Component

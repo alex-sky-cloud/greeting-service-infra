@@ -48,11 +48,17 @@
 
 Кто печатает этот заголовок
 
-  - Наш код, не Spring. После старта **bean** `ConcurrentAccountRequests` выгружает запись в `build/lifecycle.jfr` и вызывает печать.
+  - Наш код, не Spring. После старта **bean** `ConcurrentAccountRequests` выгружает запись в `build/lifecycle.jfr`.
 
 ```java
 
 recording.dump(recordingFile);
+```
+
+Затем вызывает печать.
+
+```java
+
 PrintLifecycleRecording.print(recordingFile);
 ```
 
@@ -143,17 +149,31 @@ System.out.println("STARTUP  " + name + (tags.isEmpty() ? "" : "  " + tags));
 
 Кто что делает в `main`
 
-  - Мы открываем запись JFR.
-
-  - Мы подключаем `FlightRecorderApplicationStartup`. Этот класс Spring переводит шаги контейнера в события JFR.
-
-  - Только после этого вызываем `run`. Дальше Spring сам пишет шаги в запись.
+Мы открываем запись JFR.
 
 ```java
 
 Recording recording = LifecycleRecording.start(recordingFile);
+```
+
+Создаём `SpringApplication`.
+
+```java
+
 SpringApplication application = new SpringApplication(LifecycleJfrApplication.class);
+```
+
+Подключаем `FlightRecorderApplicationStartup`. Этот класс Spring переводит шаги контейнера в события JFR.
+
+```java
+
 application.setApplicationStartup(new FlightRecorderApplicationStartup());
+```
+
+Только после этого вызываем `run`. Дальше Spring сам пишет шаги в запись.
+
+```java
+
 application.run(args);
 ```
 

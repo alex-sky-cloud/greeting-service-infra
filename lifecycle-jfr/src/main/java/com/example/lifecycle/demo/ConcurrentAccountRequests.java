@@ -88,7 +88,8 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
         this.recording = recordingProvider.getIfAvailable();
         this.startupProperties = startupProperties;
 
-        // Контейнер уже собрал все bean типа StartupReport. Ключ каждого — getKey(), не имя bean.
+        // Spring отдаёт реализации списком, без ключа enum.
+        // mapByKey раскладывает их по getKey(), чтобы печатать в порядке yaml.
         this.reportsByKey = mapByKey(startupReports);
 
         printCollectedReports("конструктор ConcurrentAccountRequests получил List<StartupReport> от контейнера");
@@ -113,7 +114,8 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
             return;
         }
 
-        // Выгружаем буфер, не останавливая запись: приложение остаётся слушать порт.
+        // stop закрыл бы запись и мешал бы слушать порт.
+        // dump копирует буфер в файл, запись продолжает идти.
         Path recordingFile = recording.getDestination();
 
         recording.dump(recordingFile);

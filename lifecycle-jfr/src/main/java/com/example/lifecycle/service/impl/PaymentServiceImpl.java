@@ -50,12 +50,14 @@ public class PaymentServiceImpl implements PaymentService {
         TransactionSynchronizationManager.registerSynchronization(
                 new TransactionJfrSynchronization("PaymentServiceImpl.findByAccount"));
 
-        // Derived query: условие и сортировка выведены из имени метода.
+        // Имя метода уже задаёт условие и сортировку.
+        // Spring Data строит запрос сам, отдельный JPQL здесь не нужен.
         List<PaymentResponse> history = payments.findByAccountIdOrderByCreatedAtDesc(accountId).stream()
                 .map(PaymentResponse::from)
                 .toList();
 
-        // JPQL из @Query: сумма только проведённых платежей.
+        // Сумма нужна только по платежам со статусом COMPLETED.
+        // @Query задаёт этот отбор явно.
         BigDecimal completedTotal = payments.sumAmountByAccountIdAndStatus(accountId, PaymentStatus.COMPLETED);
 
         return new AccountPaymentsResponse(accountId, completedTotal, history);

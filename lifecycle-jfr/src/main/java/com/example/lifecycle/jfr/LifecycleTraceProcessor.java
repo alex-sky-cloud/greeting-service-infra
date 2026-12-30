@@ -13,20 +13,20 @@ import org.springframework.transaction.PlatformTransactionManager;
 import javax.sql.DataSource;
 
 /**
- * {@code BeanPostProcessor} только для бинов, которые нужны в разборе жизненного цикла.
+ * {@code BeanPostProcessor} только для bean, которые нужны в разборе жизненного цикла.
  *
  * <ul>
  *     <li>на шаге {@code populateBean} пишет {@code populateBean}: этот метод вызывают только
  *     {@code InstantiationAwareBeanPostProcessor}, обычный {@code BeanPostProcessor} сюда не попадает;</li>
  *     <li>до инициализации пишет {@code postProcessBeforeInitialization};</li>
  *     <li>после инициализации пишет {@code postProcessAfterInitialization} и класс объекта: у {@code @Transactional}
- *     сервиса здесь уже CGLIB-прокси;</li>
- *     <li>остальные бины контейнера пропускает, чтобы запись JFR не заполнялась сотнями служебных имён.</li>
+ *     сервиса здесь уже CGLIB-proxy;</li>
+ *     <li>остальные bean контейнера пропускает, чтобы запись JFR не заполнялась сотнями служебных имён.</li>
  * </ul>
  *
  * <p>Условие записи:</p>
  * <ul>
- *     <li>имя бина из списка {@code accountServiceImpl}, {@code jdbcAccountRepository}, {@code paymentRepository},
+ *     <li>имя bean из списка {@code accountServiceImpl}, {@code jdbcAccountRepository}, {@code paymentRepository},
  *     {@code entityManagerFactory}, {@code transactionManager} и соседних;</li>
  *     <li>или тип {@code DataSource}, {@code Flyway}, {@code PlatformTransactionManager}, {@code JdbcOperations}.</li>
  * </ul>
@@ -42,7 +42,7 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
      *
      * @param propertyValues свойства, которые контейнер собирается записать
      * @param bean           созданный объект
-     * @param beanName       имя бина
+     * @param beanName       имя bean
      * @return те же свойства, без изменений
      */
     @Override
@@ -57,7 +57,7 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
      * Шаг до {@code @PostConstruct} и {@code afterPropertiesSet}.
      *
      * @param bean     созданный объект
-     * @param beanName имя бина
+     * @param beanName имя bean
      * @return тот же объект, без замены
      */
     @Override
@@ -69,10 +69,10 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
     }
 
     /**
-     * Шаг после инициализации. Здесь {@code AccountServiceImpl} уже обёрнут транзакционным прокси.
+     * Шаг после инициализации. Здесь {@code AccountServiceImpl} уже обёрнут транзакционным proxy.
      *
-     * @param bean     объект после инициализации, возможно прокси
-     * @param beanName имя бина
+     * @param bean     объект после инициализации, возможно proxy
+     * @param beanName имя bean
      * @return тот же объект
      */
     @Override
@@ -143,10 +143,10 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
     }
 
     /**
-     * Различает AOP-прокси и CGLIB-подкласс {@code @Configuration}.
+     * Различает AOP-proxy и CGLIB-подкласс {@code @Configuration}.
      *
      * <ul>
-     *     <li>AOP-прокси ({@link Advised}) создают BPP, стоящие в цепочке раньше этого класса;</li>
+     *     <li>AOP-proxy ({@link Advised}) создают BeanPostProcessor, стоящие в цепочке раньше этого класса;</li>
      *     <li>подкласс {@code @Configuration} создал {@code ConfigurationClassPostProcessor} ещё на этапе
      *     определений, поэтому конструктор уже был вызван у CGLIB-класса.</li>
      * </ul>
@@ -155,12 +155,14 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
      * @return короткое пояснение или пустая строка
      */
     private String proxyDetail(Object bean) {
-        // AOP-прокси: @Transactional сервис или @Repository с трансляцией исключений.
+        // Advised значит, что предыдущий BeanPostProcessor уже создал AOP-proxy.
+        // Это @Transactional сервис или @Repository с трансляцией exception.
         if (bean instanceof Advised) {
             return "aopProxy=" + bean.getClass().getSimpleName();
         }
 
-        // Не прокси, а подкласс, который подменил класс в BeanDefinition.
+        // $$SpringCGLIB$$ без Advised — не AOP-proxy, а подкласс @Configuration.
+        // Класс в BeanDefinition подменили ещё на шаге 2.
         if (bean.getClass().getName().contains("$$SpringCGLIB$$")) {
             return "configurationSubclass=" + bean.getClass().getSimpleName();
         }

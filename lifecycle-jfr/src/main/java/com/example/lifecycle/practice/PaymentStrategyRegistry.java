@@ -20,10 +20,10 @@ import java.util.Map;
 @Component
 public class PaymentStrategyRegistry {
 
-    // Все стратегии оплаты, внедрённые списком
+    // Контейнер передаёт все реализации PaymentStrategy списком.
     private final List<PaymentStrategy> strategies;
 
-    // Стратегия для каждого типа оплаты
+    // Поиск идёт по типу оплаты, поэтому нужен EnumMap, а не исходный список.
     private final Map<PaymentType, PaymentStrategy> strategiesByType = new EnumMap<>(PaymentType.class);
 
     /**
@@ -39,6 +39,7 @@ public class PaymentStrategyRegistry {
     public PaymentStrategyRegistry(List<PaymentStrategy> strategies) {
 
         // Контейнер уже собрал все bean типа PaymentStrategy.
+        // Класс список не заполняет сам.
         this.strategies = strategies;
 
         System.out.println("[startup] конструктор PaymentStrategyRegistry получил List<PaymentStrategy>.");

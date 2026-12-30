@@ -118,7 +118,8 @@ public class AccountServiceImpl
         StartupStep step = applicationStartup.start("demo.account-service.post-construct");
         step.tag("beanName", beanName);
         try {
-            // Строка из V2 уже в таблице: Flyway выполнил миграции раньше прикладных bean.
+            // Flyway выполнил миграции раньше прикладных bean.
+            // Строка из V2 уже в таблице, поэтому findById не падает на пустой базе.
             long rows = accounts.findById(1).isPresent() ? 1 : 0;
             BeanSteps.commit(beanName, getClass(), "postConstruct", "seedRowsChecked=" + rows);
         } finally {
@@ -153,7 +154,8 @@ public class AccountServiceImpl
         TransactionSteps.commit("methodEnter", "AccountServiceImpl.findById",
                 "id=" + id + " txActive=" + txActive);
 
-        // Callbacks commit привязываем только если транзакция уже открыта proxy.
+        // Транзакция открыта только если вызов пришёл через proxy.
+        // Callback commit вешаем только в этом случае.
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(
                     new TransactionJfrSynchronization("AccountServiceImpl.findById"));

@@ -60,7 +60,7 @@ public class ProviderAccountAuditBeanPostProcessor
      * Запоминает имя созданного bean. Сервис здесь не вызывается.
      *
      * @param bean     созданный объект
-     * @param beanName имя бина
+     * @param beanName имя bean
      * @return тот же объект
      */
     @Override

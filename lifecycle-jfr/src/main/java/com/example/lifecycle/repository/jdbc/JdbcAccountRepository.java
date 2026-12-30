@@ -63,7 +63,8 @@ public class JdbcAccountRepository implements AccountRepository {
      */
     @Override
     public Optional<Account> findById(long id) {
-        // query возвращает список: по первичному ключу в нём ноль или одна строка.
+        // query всегда возвращает список, даже для первичного ключа.
+        // В списке ноль строк или одна, поэтому берём findFirst.
         List<Account> rows = jdbc.query(FIND_BY_ID_SQL, ACCOUNT_ROW, id);
         return rows.stream().findFirst();
     }

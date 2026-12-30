@@ -25,7 +25,7 @@
 ## Что должно быть видно
 
   - `contextReady` идёт после `postProcessAfterInitialization` прикладных **bean**.
-  - Запросы клиентов идут уже на **virtual**-потоках, а колбэки старта были на **platform**.
+  - Запросы клиентов идут уже на **virtual**-потоках, а **callback** старта были на **platform**.
   - У `TX methodEnter` на запросе `txActive=true`.
 
 Дополнительно по конспекту.

@@ -8,7 +8,7 @@ import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 
 /**
- * Событие JFR на одном колбэке жизненного цикла бина.
+ * Событие JFR на одном callback жизненного цикла bean.
  *
  * <ul>
  *     <li>{@code constructor} — конструктор, Spring ещё не вызвал {@code Aware} и {@code @PostConstruct};</li>
@@ -17,7 +17,7 @@ import jdk.jfr.StackTrace;
  *     <li>{@code postProcessBeforeInitialization} — {@code BeanPostProcessor} до инициализации;</li>
  *     <li>{@code postConstruct} — {@code @PostConstruct};</li>
  *     <li>{@code afterPropertiesSet} — {@code InitializingBean};</li>
- *     <li>{@code postProcessAfterInitialization} — {@code BeanPostProcessor} после инициализации, здесь появляется транзакционный прокси;</li>
+ *     <li>{@code postProcessAfterInitialization} — {@code BeanPostProcessor} после инициализации, здесь появляется транзакционный proxy;</li>
  *     <li>{@code preDestroy} — {@code @PreDestroy} / {@code DisposableBean}.</li>
  * </ul>
  */

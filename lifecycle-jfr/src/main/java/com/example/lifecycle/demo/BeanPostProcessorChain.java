@@ -12,10 +12,10 @@ import org.springframework.stereotype.Component;
  *
  * <ul>
  *     <li>порядок списка — это порядок вызова {@code postProcessBeforeInitialization} и
- *     {@code postProcessAfterInitialization} для <b>каждого</b> бина;</li>
+ *     {@code postProcessAfterInitialization} для каждого bean;</li>
  *     <li>по списку видно, почему {@code @PostConstruct} идёт после нашего {@code LifecycleTraceProcessor}:
  *     {@code CommonAnnotationBeanPostProcessor} стоит ниже;</li>
- *     <li>для прокси печатаются advisors: по ним видно, <i>кто</i> обернул бин и <i>зачем</i>.</li>
+ *     <li>для proxy печатаются advisors: по ним видно, кто обернул bean и зачем.</li>
  * </ul>
  *
  * <p>Этот класс отвечает за ключ {@link StartupReportKey#BEAN_POST_PROCESSOR_CHAIN}.
@@ -84,16 +84,17 @@ public class BeanPostProcessorChain implements StartupReport {
     }
 
     /**
-     * Печатает класс бина и, если это AOP-прокси, его advisors.
+     * Печатает класс bean и, если это AOP-proxy, его advisors.
      *
-     * @param beanName имя бина
+     * @param beanName имя bean
      * @param bean     объект из контекста
      */
     private void printAdvisors(String beanName, Object bean) {
 
         System.out.println("[proxy] " + beanName + "  class=" + bean.getClass().getName());
 
-        // Не прокси: BPP вернули тот же объект, который создал конструктор.
+        // Если объект не Advised, BeanPostProcessor не создавали AOP-proxy.
+        // Печатаем это явно, чтобы не искать advisors там, где их нет.
         if (!(bean instanceof Advised advised)) {
             System.out.println("[proxy]     не AOP-прокси");
             return;

@@ -3,12 +3,12 @@ package com.example.lifecycle.jfr;
 import org.springframework.transaction.support.TransactionSynchronization;
 
 /**
- * Колбэки текущей транзакции Spring: {@code commit} и завершение.
+ * Callback текущей transaction Spring: {@code commit} и завершение.
  *
  * <ul>
  *     <li>объект регистрирует сервис из {@code service.impl} внутри {@code @Transactional}-метода;</li>
  *     <li>Spring вызывает {@code beforeCommit} / {@code afterCommit} / {@code afterCompletion} на том же потоке;</li>
- *     <li>JFR сам эти колбэки не пишет, поэтому событие {@link TransactionStepEvent} ставится здесь.</li>
+ *     <li>JFR сам эти callback не пишет, поэтому событие {@link TransactionStepEvent} ставится здесь.</li>
  * </ul>
  */
 public class TransactionJfrSynchronization implements TransactionSynchronization {
@@ -16,7 +16,7 @@ public class TransactionJfrSynchronization implements TransactionSynchronization
     private final String methodName;
 
     /**
-     * Привязывает колбэки к имени метода сервиса.
+     * Привязывает callback к имени метода сервиса.
      *
      * @param methodName метод, который открыл транзакцию, например {@code AccountServiceImpl.findById}
      */

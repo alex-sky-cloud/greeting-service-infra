@@ -51,13 +51,13 @@ cd /mnt/d/Project_infra/greeting-service-infra/lifecycle-jfr
 
 | Префикс | Что показывает |
 |---|---|
-| `[lifecycle]` | колбэк одного **bean**: конструктор, `populateBean`, **Aware**, BPP, `@PostConstruct`, destroy |
+| `[lifecycle]` | **callback** одного **bean**: конструктор, `populateBean`, **Aware**, BPP, `@PostConstruct`, destroy |
 | `[practice]` | класс в **BeanDefinition** и класс singleton |
 | `[bpp]` | порядок всех **BeanPostProcessor** |
 | `[proxy]` | какой объект лежит в контейнере, класс **target** и **advisors** |
 | `[tx]` | вход в метод с `@Transactional` и `txActive` |
 | `STARTUP` | шаги `ApplicationStartup` в JFR: разбор конфигурации, `instantiate` |
-| `BEAN` | те же колбэки, что `[lifecycle]`, плюс стек Spring |
+| `BEAN` | те же **callback**, что `[lifecycle]`, плюс стек Spring |
 | `WARN` | сервис создан раньше, чем собрался весь список **BeanPostProcessor** |
 
 Свойства практики. Значение по умолчанию — `off`.

@@ -2,7 +2,7 @@
 
 Прочитайте теорию в конспекте «Жизненный цикл bean в Spring + только Spring», шаг 11. Затем выполните практическое задание в этом файле.
 
-При закрытии **ApplicationContext** контейнер для каждого singleton вызывает колбэки уничтожения в таком порядке:
+При закрытии **ApplicationContext** контейнер для каждого singleton вызывает **callback** уничтожения в таком порядке:
 
 1. Метод с `@PreDestroy` — его выполняет `CommonAnnotationBeanPostProcessor`.
 2. `DisposableBean.destroy()`.
