@@ -185,7 +185,10 @@ application.run(args);
 
 Какое событие Spring мы включаем в записи
 
-  - Тип `org.springframework.core.metrics.jfr.FlightRecorderStartupEvent`. Из него потом печатают строки `STARTUP`.
+  - Тип `org.springframework.core.metrics.jfr.FlightRecorderStartupEvent`. 
+
+
+- Из него потом печатают строки `STARTUP`.
 
 ```java
 

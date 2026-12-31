@@ -37,18 +37,26 @@ public class LifecycleJfrApplication {
         ConsoleUtf8.install();
 
         // По умолчанию файл лежит в build/lifecycle.jfr.
-        // Свойство lifecycle.jfr задаёт другой путь, если его передали при запуске.
+        /*Если при старте ничего не указали, файл будет build/lifecycle.jfr.
+        Если при старте передали -Dlifecycle.jfr=D:\tmp\demo.jfr,  файл будет находится в D:\tmp\demo.jfr.*/
         Path recordingFile = Path.of(System.getProperty("lifecycle.jfr", "build/lifecycle.jfr"));
 
-        // Если запись открыть после refresh, шаги instantiate уже прошли мимо файла.
-        // Поэтому start вызывают до SpringApplication.run.
+        // Если запись открыть после refresh(), шаги жизненного цикла bean -> instantiate уже не попадут в нашу запись.
+        // Поэтому запись событий, вызывают до SpringApplication.run.
         Recording recording = LifecycleRecording.start(recordingFile);
 
         SpringApplication application = getSpringApplication(recording);
+
+        // run поднимает ApplicationContext и внутри вызывает refresh.
+        // Шаги ApplicationStartup пишутся в JFR именно во время этого вызова.
+        // ApplicationStartup — интерфейс Spring. Он отмечает шаги запуска ApplicationContex
         application.run(args);
     }
 
     private static SpringApplication getSpringApplication(Recording recording) {
+
+        // Контекст ещё не создан, шаги контейнера ещё не пишутся.
+        // new SpringApplication только готовит объект запуска.
         SpringApplication application = new SpringApplication(LifecycleJfrApplication.class);
 
         // По умолчанию ApplicationStartup ничего не пишет в JFR.
@@ -56,9 +64,16 @@ public class LifecycleJfrApplication {
         application.setApplicationStartup(new FlightRecorderApplicationStartup());
 
         // ConcurrentAccountRequests должен выгрузить ту же запись, которую открыли здесь.
-        // Поэтому recording кладут в фабрику как singleton jfrRecording.
-        application.addInitializers(context ->
-                context.getBeanFactory().registerSingleton("jfrRecording", recording));
+        // Поэтому recording кладут в BeanFactory, как singleton jfrRecording.
+        application.addInitializers(
+                context ->
+                context.getBeanFactory()
+                        .registerSingleton( //регистрируем объект класса Recording, как singleton
+                                "jfrRecording",
+                                recording
+                        )
+        );
+
         return application;
     }
 }

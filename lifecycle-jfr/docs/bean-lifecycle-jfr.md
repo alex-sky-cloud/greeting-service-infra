@@ -91,19 +91,26 @@ JFR сам не знает о Spring. Spring пишет в запись JFR св
 
 > Реализация `ApplicationStartup` по умолчанию ничего не делает, чтобы не добавлять накладных расходов. Поэтому по умолчанию при старте приложения метрики не собираются. Spring Framework поставляет реализацию, которая записывает шаги запуска через Java Flight Recorder: `FlightRecorderApplicationStartup`.
 
-В `LifecycleJfrApplication` порядок такой: сначала открывается запись JFR, затем вызывается `setApplicationStartup`, затем `run`. Если включить запись после `refresh`, шаги `spring.beans.instantiate` в файл не попадут.
-
 ```java
 
+// Если запись открыть после refresh(), шаги instantiate уже не попадут в файл.
+// Поэтому запись открывают до SpringApplication.run.
 Recording recording = LifecycleRecording.start(recordingFile);
+
+// Контекст ещё не создан, шаги контейнера ещё не пишутся.
+// new SpringApplication только готовит объект запуска.
 SpringApplication application = new SpringApplication(LifecycleJfrApplication.class);
+
+// По умолчанию ApplicationStartup ничего не пишет в JFR.
+// FlightRecorderApplicationStartup кладёт шаги контейнера в FlightRecorderStartupEvent.
 application.setApplicationStartup(new FlightRecorderApplicationStartup());
+
+// run поднимает ApplicationContext и внутри вызывает refresh.
+// Шаги ApplicationStartup пишутся в JFR именно во время этого вызова.
 application.run(args);
 ```
 
 Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/LifecycleJfrApplication.java`.
-
-Комментарий над `LifecycleRecording.start` в этом классе тот же: запись должна начаться до `refresh` контекста, иначе шаги `instantiate` не попадут в файл.
 
 Сама запись включает событие Spring, из которого потом печатают строки `STARTUP`:
 
@@ -150,7 +157,7 @@ System.out.println("STARTUP  " + name + (tags.isEmpty() ? "" : "  " + tags));
 
 `ApplicationStartup` записывает фазы контейнера: `refresh`, разбор конфигурационных классов и `instantiate`.
 
-Отдельных событий для **callbacks** жизненного цикла в нём нет. В записи не видно таких шагов:
+Spring сам не ставит отдельные шаги на **callbacks** жизненного цикла. Без своего вызова `start` в записи нет таких строк:
 
 - вызов метода с `@PostConstruct`;
 - вызов `InitializingBean.afterPropertiesSet()`;
@@ -158,7 +165,45 @@ System.out.println("STARTUP  " + name + (tags.isEmpty() ? "" : "  " + tags));
 - момент, когда **bean** становится **proxy**;
 - вход в метод с `@Transactional` и `commit`.
 
-Вызов `@PostConstruct` происходит внутри шага `instantiate` того же **bean**, поэтому отдельной строки у него нет. Транзакция на HTTP-запросе к запуску контекста не относится, и `FlightRecorderApplicationStartup` её не записывает.
+Вызов `@PostConstruct` происходит внутри шага `instantiate` того же **bean**. Транзакция на HTTP-запросе к запуску контекста не относится.
+
+Это не запрет увидеть **callback** в том же `FlightRecorderStartupEvent`. Метод `applicationStartup.start("имя")` открывает свой шаг. `FlightRecorderApplicationStartup` кладёт его в ту же запись, что и `spring.context.refresh`. Имя задаёте вы. Префикса `spring.*` у такого шага нет.
+
+В проекте так записан `@PostConstruct` сервиса счетов. Объект `ApplicationStartup` сервис получает в `setApplicationStartup`. Затем метод `warmAccountTable` открывает шаг `demo.account-service.post-construct`.
+
+```java
+
+StartupStep step = applicationStartup.start("demo.account-service.post-construct");
+step.tag("beanName", beanName);
+try {
+    long rows = accounts.findById(1).isPresent() ? 1 : 0;
+    BeanSteps.commit(beanName, getClass(), "postConstruct", "seedRowsChecked=" + rows);
+} finally {
+    step.end();
+}
+```
+
+Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/service/impl/AccountServiceImpl.java`.
+
+Печать оставляет имена с префиксом `demo.`:
+
+```java
+
+if (name.startsWith("demo.")) {
+    return true;
+}
+```
+
+Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/PrintLifecycleRecording.java`.
+
+В консоли это строка:
+
+```text
+
+STARTUP  demo.account-service.post-construct  beanName=accountServiceImpl
+```
+
+Тот же вызов `start` можно поставить в `afterPropertiesSet` или в `BeanPostProcessor`. Тогда эти шаги тоже появятся как `STARTUP`. Остальные **callbacks** в этом проекте записаны событиями `BeanStep` и `TransactionStep`. Это раздел 2.3.
 
 ### 2.3. Как проект дополняет запись
 
@@ -166,7 +211,7 @@ System.out.println("STARTUP  " + name + (tags.isEmpty() ? "" : "  " + tags));
 
 | Событие | Кто пишет | Что показывает |
 |---|---|---|
-| `FlightRecorderStartupEvent` | Spring | `refresh`, `instantiate`, разбор `@Configuration` |
+| `FlightRecorderStartupEvent` | Spring и `AccountServiceImpl` | `refresh`, `instantiate`, разбор `@Configuration`, свой шаг `demo.account-service.post-construct` |
 | `com.example.lifecycle.jfr.BeanStep` | `BeanSteps` и `LifecycleTraceProcessor` | конструктор, `Aware`, BPP before и after, `@PostConstruct`, **proxy**, destroy |
 | `com.example.lifecycle.jfr.TransactionStep` | сервисы `service.impl` и `TransactionJfrSynchronization` | вход в метод, `beforeCommit`, `afterCommit` |
 | `jdk.VirtualThreadStart` | JVM | потоки `user-1` … `user-3` |

@@ -92,7 +92,9 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
         // mapByKey раскладывает их по getKey(), чтобы печатать в порядке yaml.
         this.reportsByKey = mapByKey(startupReports);
 
-        printCollectedReports("конструктор ConcurrentAccountRequests получил List<StartupReport> от контейнера");
+        printCollectedReports(
+                "конструктор ConcurrentAccountRequests получил List<StartupReport> от контейнера"
+        );
     }
 
     /**
@@ -273,6 +275,7 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
             }
         }
 
+        assert last != null;
         throw last;
     }
 
