@@ -88,27 +88,56 @@
 
 ### 1.1. Что такое advisor
 
-**Сначала задача.** Метод `AccountServiceImpl.findById()` должен выполняться в транзакции. В его коде нет ни открытия транзакции, ни `commit`: метод только читает счёт. Транзакцией управляет внешний объект — <span style="color:#7B1FA2;font-weight:700">proxy</span>. <span style="color:#7B1FA2;font-weight:700">Proxy</span> — это обёртка над исходным сервисом, которую <span style="color:#1A56C4;font-weight:700">Spring</span> сохраняет в контейнере вместо него.
+**Сначала задача.** Метод `AccountServiceImpl.findById()` должен выполняться в транзакции. В его коде нет ни открытия транзакции, ни `commit`: метод только читает счёт. 
+ - Транзакцией управляет внешний объект — <span style="color:#7B1FA2;font-weight:700">proxy</span>. <span style="color:#7B1FA2;font-weight:700">Proxy</span> — это обёртка над исходным сервисом, которую <span style="color:#1A56C4;font-weight:700">Spring</span> сохраняет в контейнере вместо него.
 
-Чтобы выполнить транзакцию, <span style="color:#7B1FA2;font-weight:700">proxy</span> должен знать две вещи: к каким методам добавить действие и какое именно действие выполнить. Оба ответа хранит <span style="color:#C2185B;font-weight:700">advisor</span>.
+Чтобы выполнить транзакцию, <span style="color:#7B1FA2;font-weight:700">proxy</span> должен знать две вещи: 
+ - к каким методам добавить действие и какое именно действие выполнить. Оба ответа хранит <span style="color:#C2185B;font-weight:700">advisor</span>.
 
 <span style="color:#C2185B;font-weight:700">Advisor</span> (советник) — объект <span style="color:#1A56C4;font-weight:700">Spring</span> <span style="color:#7B1FA2;font-weight:700">AOP</span> (Aspect-Oriented Programming, аспектно-ориентированное программирование), который связывает две части: <span style="color:#C2185B;font-weight:700">pointcut</span> и <span style="color:#C2185B;font-weight:700">advice</span>.
 
-<span style="color:#C2185B;font-weight:700">Pointcut</span> — правило отбора методов. Он отвечает на вопрос «относится ли это действие к данному методу?». Для транзакций используется <span style="color:#C2185B;font-weight:700">pointcut</span> `TransactionAttributeSourcePointcut`. Через `AnnotationTransactionAttributeSource` (объект, который читает настройки транзакций из аннотаций) он ищет аннотацию `@Transactional` на методе, на классе и на интерфейсе. Если аннотация найдена, метод подходит.
+<span style="color:#C2185B;font-weight:700">Pointcut</span> — правило отбора методов. 
+ - Он отвечает на вопрос «относится ли это действие к данному методу?». 
+ - Для транзакций используется <span style="color:#C2185B;font-weight:700">pointcut</span> `TransactionAttributeSourcePointcut`. 
+ - Через `AnnotationTransactionAttributeSource` (объект, который читает настройки транзакций из аннотаций) он ищет аннотацию `@Transactional` на методе, на классе и на интерфейсе. 
+ - Если аннотация найдена, метод подходит.
 
-<span style="color:#C2185B;font-weight:700">Advice</span> — действие вокруг вызова метода. Он отвечает на вопрос «что сделать до и после вызова?». Для транзакций используется <span style="color:#C2185B;font-weight:700">advice</span> `TransactionInterceptor`. Он открывает транзакцию, вызывает метод исходного сервиса и после успешного возврата выполняет `commit`. Если метод выбросил `RuntimeException` или `Error`, по умолчанию выполняется `rollback`.
+<span style="color:#C2185B;font-weight:700">Advice</span> — действие вокруг вызова метода. 
+ - Он отвечает на вопрос «что сделать до и после вызова?». Для транзакций используется <span style="color:#C2185B;font-weight:700">advice</span> `TransactionInterceptor`. 
+ - Он открывает транзакцию, вызывает метод исходного сервиса и после успешного возврата выполняет `commit`. 
+ - Если метод выбросил `RuntimeException` или `Error`, по умолчанию выполняется `rollback`.
 
-По отдельности эти части не дают нужного результата. <span style="color:#C2185B;font-weight:700">Pointcut</span> только выбирает методы, а <span style="color:#C2185B;font-weight:700">advice</span> только описывает действие. <span style="color:#C2185B;font-weight:700">Advisor</span> соединяет их в одну пару: к этим методам применить это действие. Конфигурация `ProxyTransactionManagementConfiguration` создаёт <span style="color:#C2185B;font-weight:700">advisor</span> `BeanFactoryTransactionAttributeSourceAdvisor` с <span style="color:#C2185B;font-weight:700">pointcut</span> `TransactionAttributeSourcePointcut` и назначает ему в качестве <span style="color:#C2185B;font-weight:700">advice</span> <span style="color:#2E7D32;font-weight:700">bean</span> `TransactionInterceptor`. <span style="color:#1A56C4;font-weight:700">Spring</span> может добавить этот один <span style="color:#C2185B;font-weight:700">advisor</span> в <span style="color:#7B1FA2;font-weight:700">proxy</span> разных сервисов, например `AccountServiceImpl` и `PaymentServiceImpl`.
+По отдельности эти части не дают нужного результата. 
+ - <span style="color:#C2185B;font-weight:700">Pointcut</span> только выбирает методы, а <span style="color:#C2185B;font-weight:700">advice</span> только описывает действие. 
+ - <span style="color:#C2185B;font-weight:700">Advisor</span> соединяет их в одну пару: к этим методам применить это действие. 
+ - Конфигурация `ProxyTransactionManagementConfiguration` создаёт <span style="color:#C2185B;font-weight:700">advisor</span> `BeanFactoryTransactionAttributeSourceAdvisor` с <span style="color:#C2185B;font-weight:700">pointcut</span> `TransactionAttributeSourcePointcut` и назначает ему в качестве <span style="color:#C2185B;font-weight:700">advice</span> <span style="color:#2E7D32;font-weight:700">bean</span> `TransactionInterceptor`. 
+ - <span style="color:#1A56C4;font-weight:700">Spring</span> может добавить этот один <span style="color:#C2185B;font-weight:700">advisor</span> в <span style="color:#7B1FA2;font-weight:700">proxy</span> разных сервисов, например `AccountServiceImpl` и `PaymentServiceImpl`.
 
 ![Рисунок 1.1. Advisor: pointcut выбирает методы, advice выполняет действие вокруг вызова](images/01-1-advisor-pointcut-advice.png)
 
 <span style="color:#1A56C4;font-weight:700">Spring</span> использует <span style="color:#C2185B;font-weight:700">advisor</span> в два момента.
 
-**При старте.** После инициализации <span style="color:#2E7D32;font-weight:700">bean</span> `AnnotationAwareAspectJAutoProxyCreator` проверяет методы класса с помощью <span style="color:#C2185B;font-weight:700">pointcut</span> каждого <span style="color:#C2185B;font-weight:700">advisor</span>. Это происходит в фазе `postProcessAfterInitialization`. У `AccountServiceImpl` есть методы с `@Transactional`, поэтому `AnnotationAwareAspectJAutoProxyCreator` оборачивает сервис в <span style="color:#7B1FA2;font-weight:700">proxy</span> `AccountServiceImpl$$SpringCGLIB$$0` и сохраняет в этом <span style="color:#7B1FA2;font-weight:700">proxy</span> найденный <span style="color:#C2185B;font-weight:700">advisor</span>. Контейнер сохраняет <span style="color:#7B1FA2;font-weight:700">proxy</span>. Если подходящих <span style="color:#C2185B;font-weight:700">advisors</span> нет, этот `BeanPostProcessor` возвращает исходный <span style="color:#2E7D32;font-weight:700">bean</span>. Затем <span style="color:#1A56C4;font-weight:700">Spring</span> передаёт <span style="color:#7B1FA2;font-weight:700">proxy</span> сервиса в конструктор `AccountController` как `AccountService`. Сам `AccountController` остаётся обычным <span style="color:#2E7D32;font-weight:700">bean</span>.
+**При старте.** 
+ - После инициализации <span style="color:#2E7D32;font-weight:700">bean</span> `AnnotationAwareAspectJAutoProxyCreator` проверяет методы класса с помощью <span style="color:#C2185B;font-weight:700">pointcut</span> каждого <span style="color:#C2185B;font-weight:700">advisor</span>. 
+ - Это происходит в фазе `postProcessAfterInitialization`. 
+ - У `AccountServiceImpl` есть методы с `@Transactional`, поэтому `AnnotationAwareAspectJAutoProxyCreator` оборачивает сервис в <span style="color:#7B1FA2;font-weight:700">proxy</span> `AccountServiceImpl$$SpringCGLIB$$0` и сохраняет в этом <span style="color:#7B1FA2;font-weight:700">proxy</span> найденный <span style="color:#C2185B;font-weight:700">advisor</span>. 
+ - Контейнер сохраняет <span style="color:#7B1FA2;font-weight:700">proxy</span>. 
+ - Если подходящих <span style="color:#C2185B;font-weight:700">advisors</span> нет, этот `BeanPostProcessor` возвращает исходный <span style="color:#2E7D32;font-weight:700">bean</span>. 
+ - Затем <span style="color:#1A56C4;font-weight:700">Spring</span> передаёт <span style="color:#7B1FA2;font-weight:700">proxy</span> сервиса в конструктор `AccountController` как `AccountService`. 
+ - Сам `AccountController` остаётся обычным <span style="color:#2E7D32;font-weight:700">bean</span>.
 
-**При вызове.** `AccountController` вызывает `findById()` у <span style="color:#7B1FA2;font-weight:700">proxy</span> сервиса. <span style="color:#7B1FA2;font-weight:700">Proxy</span> проверяет <span style="color:#C2185B;font-weight:700">pointcut</span> сохранённого <span style="color:#C2185B;font-weight:700">advisor</span> для вызванного метода. Если <span style="color:#C2185B;font-weight:700">pointcut</span> подходит, <span style="color:#7B1FA2;font-weight:700">proxy</span> вызывает <span style="color:#C2185B;font-weight:700">advice</span> этого <span style="color:#C2185B;font-weight:700">advisor</span>. `TransactionInterceptor` открывает транзакцию и вызывает `findById()` исходного `AccountServiceImpl`. Когда исходный метод возвращает счёт, `TransactionInterceptor` выполняет `commit`, и <span style="color:#7B1FA2;font-weight:700">proxy</span> возвращает результат контроллеру. Если <span style="color:#C2185B;font-weight:700">pointcut</span> к вызванному методу не подходит, этот <span style="color:#C2185B;font-weight:700">advice</span> не вызывается.
 
-Этим объясняется вывод `[proxy]` для `accountServiceImpl` в разделе 6.6. Там записано `advisor=...BeanFactoryTransactionAttributeSourceAdvisor`, потому что <span style="color:#7B1FA2;font-weight:700">proxy</span> хранит <span style="color:#C2185B;font-weight:700">advisor</span> целиком. `TransactionInterceptor` — только <span style="color:#C2185B;font-weight:700">advice</span> внутри этого <span style="color:#C2185B;font-weight:700">advisor</span>.
+**При вызове.** 
+- `AccountController` вызывает `findById()` у <span style="color:#7B1FA2;font-weight:700">proxy</span> сервиса. 
+- <span style="color:#7B1FA2;font-weight:700">Proxy</span> проверяет <span style="color:#C2185B;font-weight:700">pointcut</span> сохранённого <span style="color:#C2185B;font-weight:700">advisor</span> для вызванного метода. 
+- Если <span style="color:#C2185B;font-weight:700">pointcut</span> подходит, <span style="color:#7B1FA2;font-weight:700">proxy</span> вызывает <span style="color:#C2185B;font-weight:700">advice</span> этого <span style="color:#C2185B;font-weight:700">advisor</span>. 
+- `TransactionInterceptor` открывает транзакцию и вызывает `findById()` исходного `AccountServiceImpl`. 
+- Когда исходный метод возвращает счёт, `TransactionInterceptor` выполняет `commit`, и <span style="color:#7B1FA2;font-weight:700">proxy</span> возвращает результат контроллеру. 
+- Если <span style="color:#C2185B;font-weight:700">pointcut</span> к вызванному методу не подходит, этот <span style="color:#C2185B;font-weight:700">advice</span> не вызывается.
+
+Этим объясняется вывод `[proxy]` для `accountServiceImpl` в разделе 6.6. 
+- Там записано `advisor=...BeanFactoryTransactionAttributeSourceAdvisor`, потому что <span style="color:#7B1FA2;font-weight:700">proxy</span> хранит <span style="color:#C2185B;font-weight:700">advisor</span> целиком. 
+- `TransactionInterceptor` — только <span style="color:#C2185B;font-weight:700">advice</span> внутри этого <span style="color:#C2185B;font-weight:700">advisor</span>.
 
 Подробнее о том, как <span style="color:#C2185B;font-weight:700">advisor</span> попадает в <span style="color:#7B1FA2;font-weight:700">proxy</span>, рассказано в пункте 6.5.
 
