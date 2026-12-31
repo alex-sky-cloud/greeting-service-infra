@@ -613,7 +613,7 @@ recording.enable("jdk.TLSHandshake");
 9. `accountController` и `paymentController` получают <span style="color:#7B1FA2;font-weight:700">proxy</span> сервисов.
 10. `JpaTransactionManager` регистрируется как <span style="color:#2E7D32;font-weight:700">bean</span> `transactionManager`. Он управляет транзакциями и <span style="color:#00897B;font-weight:700">JPA</span> (Jakarta Persistence Application Programming Interface), и `JdbcTemplate`: оба работают через одно соединение транзакции.
 
-`DataSourceProbeConfig` сам пул соединений не создаёт. Его конструктор принимает готовый `DataSource`. Так видно, что `DataSource` пришёл из автоконфигурации, а не из собственного метода `@Bean`.
+`DataSourceProbeConfig` сам пул соединений не создаёт. Пул собирает автоконфигурация Spring Boot. Метод `@Bean` `dataSourceProbe()` получает готовый `DataSource` параметром и создаёт bean `DataSourceProbe`. Соединение с PostgreSQL конфигурация не открывает.
 
 ![Рисунок 3.3. Наблюдаемые bean проекта по слоям](images/03-3-observed-beans.png)
 
@@ -1093,7 +1093,7 @@ stop
 | `accountServiceImpl` | `setApplicationStartup()`, затем `@PostConstruct` | `afterPropertiesSet()` | `AnnotationAwareAspectJAutoProxyCreator` создал <span style="color:#7B1FA2;font-weight:700">proxy</span> | `AccountServiceImpl$$SpringCGLIB$$0` |
 | `paymentRepository` | обработали `JpaRepositoryFactoryBean` | разбор методов интерфейса | <span style="color:#7B1FA2;font-weight:700">proxy</span> создала фабрика, `BeanPostProcessor` добавил <span style="color:#C2185B;font-weight:700">advisor</span> | `jdk.proxy2.$Proxy172` |
 | `paymentServiceImpl` | ничего не изменили | — | `AnnotationAwareAspectJAutoProxyCreator` создал <span style="color:#7B1FA2;font-weight:700">proxy</span> | `PaymentServiceImpl$$SpringCGLIB$$0` |
-| `dataSourceProbeConfig` | `@PostConstruct` | — | ничего не изменили | `DataSourceProbeConfig$$SpringCGLIB$$0` |
+| `dataSourceProbeConfig` | ничего не изменили | — | ничего не изменили | `DataSourceProbeConfig$$SpringCGLIB$$0` |
 
 У `dataSourceProbeConfig` класс <span style="color:#1A56C4;font-weight:700">CGLIB</span> (Code Generation Library) появился раньше всех `BeanPostProcessor`. `ConfigurationClassPostProcessor` ещё на этапе `BeanDefinition` заменяет класс `@Configuration` подклассом <span style="color:#1A56C4;font-weight:700">CGLIB</span>, поэтому конструктор уже вызывается у подкласса. Это не <span style="color:#7B1FA2;font-weight:700">AOP</span>-<span style="color:#7B1FA2;font-weight:700">proxy</span> (<span style="color:#7B1FA2;font-weight:700">AOP</span> — Aspect-Oriented Programming, аспектно-ориентированное программирование): у объекта нет <span style="color:#C2185B;font-weight:700">advisors</span>, и журнал помечает его как `configurationSubclass=`, а не `aopProxy=`.
 

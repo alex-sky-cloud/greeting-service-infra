@@ -36,6 +36,23 @@
 3. Найдите `[lifecycle] postConstruct  bean=paymentStrategyRegistry`.
 4. Найдите `[lifecycle] setUrl  bean=paymentGatewayProperties`.
 
+## Демонстрационные свойства `DemoProperties` и `StartupProperties`
+
+Класс `DemoConfiguration` регистрирует эти два класса. Их заполняет `ConfigurationPropertiesBindingPostProcessor` на шаге 7.
+
+1. Найдите `[lifecycle] constructor  bean=demoProperties` и `users=0`.
+2. Найдите `[lifecycle] setUsers  bean=demoProperties` и `users=3`.
+3. Сразу после setter-строк найдите `[lifecycle] postProcessBeforeInitialization  bean=demoProperties`.
+4. Найдите `[lifecycle] constructor  bean=startupProperties` с пустыми списками.
+5. Найдите `[lifecycle] setReports  bean=startupProperties` с ключами `PRACTICE` и `BEAN_POST_PROCESSOR_CHAIN`.
+6. Сразу после `setReports` и `setProxiedBeans` найдите `[lifecycle] postProcessBeforeInitialization  bean=startupProperties`.
+
+Что должно быть видно.
+
+  - Конструктор — шаг 4: yaml ещё не в полях.
+  - Setter-методы идут на шаге 7, внутри `postProcessBeforeInitialization()` обработчика `ConfigurationPropertiesBindingPostProcessor`.
+  - Строка `postProcessBeforeInitialization` собственного `LifecycleTraceProcessor` стоит сразу после этих setter-методов: этот обработчик в списке позже.
+
 Ошибка без адреса шлюза:
 
 ```bash

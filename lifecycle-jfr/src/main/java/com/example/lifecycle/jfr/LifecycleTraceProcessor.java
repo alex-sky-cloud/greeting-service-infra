@@ -1,5 +1,8 @@
 package com.example.lifecycle.jfr;
 
+import com.example.lifecycle.config.DataSourceProbe;
+import com.example.lifecycle.demo.properties.DemoProperties;
+import com.example.lifecycle.demo.properties.StartupProperties;
 import com.example.lifecycle.practice.PaymentGatewayProperties;
 import com.example.lifecycle.practice.PaymentRetryProperties;
 import org.flywaydb.core.Flyway;
@@ -23,7 +26,9 @@ import javax.sql.DataSource;
  *     у сервиса с {@code @Transactional} здесь уже CGLIB-proxy;</li>
  *     <li>остальные bean контейнера пропускает, чтобы запись JFR не заполнялась сотнями служебных имён.</li>
  *     <li>в запись попадает имя bean из списка {@code accountServiceImpl}, {@code jdbcAccountRepository} и соседних
- *     или тип {@code DataSource}, {@code Flyway}, {@code PlatformTransactionManager}, {@code JdbcOperations}.</li>
+ *     или тип {@code DataSource}, {@code Flyway}, {@code PlatformTransactionManager}, {@code JdbcOperations};</li>
+ *     <li>классы свойств {@link DemoProperties} и {@link StartupProperties} тоже попадают в запись:
+ *     у {@code @EnableConfigurationProperties} служебное имя bean длиннее, в журнал идёт короткое имя из {@code BEAN_LOG_NAME}.</li>
  * </ul>
  */
 @Component
@@ -94,7 +99,10 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
                 || bean instanceof PlatformTransactionManager
                 || bean instanceof JdbcOperations
                 || bean instanceof PaymentRetryProperties
-                || bean instanceof PaymentGatewayProperties) {
+                || bean instanceof PaymentGatewayProperties
+                || bean instanceof DemoProperties
+                || bean instanceof StartupProperties
+                || bean instanceof DataSourceProbe) {
             return true;
         }
         if (bean.getClass().getName().startsWith("com.example.lifecycle.practice.")) {
@@ -122,8 +130,8 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
     }
 
     /**
-     * Короткое имя в журнале для {@link PaymentRetryProperties}: у {@code @EnableConfigurationProperties}
-     * служебное имя bean длиннее.
+     * Короткое имя в журнале для классов с {@code @EnableConfigurationProperties}:
+     * служебное имя bean длиннее, чем {@code demoProperties} или {@code paymentRetryProperties}.
      *
      * @param bean     объект
      * @param beanName имя в контейнере
@@ -135,6 +143,12 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
         }
         if (bean instanceof PaymentGatewayProperties) {
             return PaymentGatewayProperties.BEAN_LOG_NAME;
+        }
+        if (bean instanceof DemoProperties) {
+            return DemoProperties.BEAN_LOG_NAME;
+        }
+        if (bean instanceof StartupProperties) {
+            return StartupProperties.BEAN_LOG_NAME;
         }
         return beanName;
     }

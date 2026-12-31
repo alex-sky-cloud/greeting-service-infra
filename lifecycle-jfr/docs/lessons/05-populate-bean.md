@@ -10,7 +10,7 @@
 
 В конспекте ошибка — `PaymentClient` читает `@Value` в конструкторе. В проекте этот ошибочный класс — `PaymentRetryFieldProbe`. Правильный `PaymentClient` в проекте совпадает с конспектом: число попыток приходит аргументом конструктора из уже заполненного `PaymentRetryProperties`.
 
-`ConfigurationPropertiesBindingPostProcessor` записывает значения из `application.yml` на шаге 7 объекта `PaymentRetryProperties`, в `postProcessBeforeInitialization`. Это не шаг 5: обработчик — обычный **BeanPostProcessor**, а не `InstantiationAwareBeanPostProcessor`. Конструктор `PaymentRetryConstructorProbe` (шаг 4 зависимого объекта) вызывается только после этого.
+`ConfigurationPropertiesBindingPostProcessor` записывает значения из `application.yml` на шаге 7, в `postProcessBeforeInitialization`. Это не шаг 5: обработчик — обычный **BeanPostProcessor**, а не `InstantiationAwareBeanPostProcessor`. Так заполняются `PaymentRetryProperties`, `DemoProperties` и `StartupProperties`. Конструктор зависимого объекта вызывается только после этого.
 
 ## Обычный запуск
 
@@ -62,6 +62,24 @@ cd /mnt/d/Project_infra/greeting-service-infra/lifecycle-jfr
 
 1. Найдите `[lifecycle] constructor  bean=paymentClient` после `setMaxAttempts` у `paymentRetryProperties`.
 2. Сверьте, что в детали `maxAttempts` уже не 0.
+
+## Демонстрационные свойства `DemoProperties` и `StartupProperties`
+
+Класс `DemoConfiguration` регистрирует эти два класса через `@EnableConfigurationProperties`. Обычный запуск, без `--args`.
+
+1. Найдите `[lifecycle] constructor  bean=demoProperties`.
+2. Найдите `[lifecycle] populateBean  bean=demoProperties`.
+3. Найдите `[lifecycle] setUsers  bean=demoProperties`.
+4. Найдите сразу после setter-строк `[lifecycle] postProcessBeforeInitialization  bean=demoProperties`.
+5. То же для `startupProperties`: `constructor`, затем `populateBean`, затем `setReports`, затем `postProcessBeforeInitialization`.
+
+Что должно быть видно.
+
+  - `constructor bean=demoProperties` с `users=0` — шаг 4, в поле ещё значение по умолчанию из класса.
+  - `populateBean bean=demoProperties` — шаг 5, `setUsers` ещё нет.
+  - `setUsers ... users=3`, затем `postProcessBeforeInitialization` — шаг 7, `ConfigurationPropertiesBindingPostProcessor` записал блок `lifecycle.demo` из `application.yml`.
+  - `constructor bean=startupProperties` с пустыми списками — шаг 4.
+  - `setReports` с ключами `PRACTICE` и `BEAN_POST_PROCESSOR_CHAIN`, затем `postProcessBeforeInitialization` — шаг 7, обработчик записал блок `lifecycle.startup`.
 
 Те же шаги есть в JFR в блоке `BEAN`. Повторная печать:
 

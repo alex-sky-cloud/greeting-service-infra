@@ -1,6 +1,7 @@
 package com.example.lifecycle.demo.properties;
 
 import com.example.lifecycle.demo.ConcurrentAccountRequests;
+import com.example.lifecycle.jfr.BeanSteps;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
@@ -9,18 +10,44 @@ import java.time.Duration;
  * Настройки демонстрации HTTP-клиентов из {@code application.yml}.
  *
  * <ul>
- *     <li>число клиентов и повтор запроса к Tomcat читаются из {@code lifecycle.demo};</li>
- *     <li>их не хранят статическими полями в пользовательском классе {@link ConcurrentAccountRequests}.</li>
+ *     <li>число клиентов и повтор запроса к Tomcat читаются из блока {@code lifecycle.demo};</li>
+ *     <li>их не хранят статическими полями в пользовательском классе {@link ConcurrentAccountRequests};</li>
+ *     <li>значения из {@code Environment} записывает {@code ConfigurationPropertiesBindingPostProcessor}
+ *     на шаге 7, в методе {@code postProcessBeforeInitialization()};</li>
+ *     <li>явный конструктор нужен только журналу жизненного цикла: без него шаг 4 этого объекта в журнал не попадёт.</li>
  * </ul>
  */
 @ConfigurationProperties("lifecycle.demo")
 public class DemoProperties {
+
+    public static final String BEAN_LOG_NAME = "demoProperties";
 
     private int users;
 
     private int httpMaxAttempts = 10;
 
     private Duration httpRetryPause = Duration.ofMillis(100);
+
+    /**
+     * Явный конструктор нужен только для журнала жизненного цикла.
+     * <ul>
+     *     <li>у класса с {@code @ConfigurationProperties} свой конструктор обычно не пишут:
+     *     IoC-контейнер создаёт объект конструктором по умолчанию;</li>
+     *     <li>затем обработчик {@code ConfigurationPropertiesBindingPostProcessor} на шаге 7,
+     *     в методе {@code postProcessBeforeInitialization()}, копирует значения из yaml в поля через setter-методы;</li>
+     *     <li>здесь конструктор написан явно, чтобы в момент создания объекта (шаг 4)
+     *     вызвать {@link BeanSteps#commit(String, Class, String, String)} и показать, что yaml ещё не скопирован.
+     *     В полях в этот момент значения по умолчанию из класса.</li>
+     * </ul>
+     */
+    public DemoProperties() {
+        // Пользовательский класс BeanSteps методом commit() создаёт объект BeanStepEvent и печатает строку [lifecycle].
+        // Без этого вызова шаг 4 не попадёт в журнал и в файл .jfr.
+        BeanSteps.commit(BEAN_LOG_NAME, getClass(), "constructor",
+                "users=" + users
+                        + " httpMaxAttempts=" + httpMaxAttempts
+                        + " httpRetryPause=" + httpRetryPause);
+    }
 
     /**
      * Сколько клиентов {@code user-N} запускать после старта.
@@ -38,6 +65,8 @@ public class DemoProperties {
      */
     public void setUsers(int users) {
         this.users = users;
+        BeanSteps.commit(BEAN_LOG_NAME, getClass(), "setUsers",
+                "users=" + users);
     }
 
     /**
@@ -56,6 +85,8 @@ public class DemoProperties {
      */
     public void setHttpMaxAttempts(int httpMaxAttempts) {
         this.httpMaxAttempts = httpMaxAttempts;
+        BeanSteps.commit(BEAN_LOG_NAME, getClass(), "setHttpMaxAttempts",
+                "httpMaxAttempts=" + httpMaxAttempts);
     }
 
     /**
@@ -74,5 +105,7 @@ public class DemoProperties {
      */
     public void setHttpRetryPause(Duration httpRetryPause) {
         this.httpRetryPause = httpRetryPause;
+        BeanSteps.commit(BEAN_LOG_NAME, getClass(), "setHttpRetryPause",
+                "httpRetryPause=" + httpRetryPause);
     }
 }
