@@ -56,15 +56,18 @@ public class LifecycleJfrApplication {
     private static SpringApplication getSpringApplication(Recording recording) {
 
         // Контекст ещё не создан, шаги контейнера ещё не пишутся.
-        // new SpringApplication только готовит объект запуска.
+        // new SpringApplication только готовит для запуска класс, который является точкой входа в приложение.
         SpringApplication application = new SpringApplication(LifecycleJfrApplication.class);
 
         // По умолчанию ApplicationStartup ничего не пишет в JFR.
         // FlightRecorderApplicationStartup кладёт шаги контейнера в FlightRecorderStartupEvent.
+        //FlightRecorderStartupEvent — класс, который хранит одно событие запуска в конкретный момент времени. Событие инициирует Spring. Этот объект потом читает Java Flight Recorder.
         application.setApplicationStartup(new FlightRecorderApplicationStartup());
 
-        // ConcurrentAccountRequests должен выгрузить ту же запись, которую открыли здесь.
+        // addInitializers с registerSingleton кладёт объект recording в контейнер.
         // Поэтому recording кладут в BeanFactory, как singleton jfrRecording.
+        // До старта контекста наш пользовательский класс LifecycleRecording открывает объект Recording. События JFR пишутся в него.
+        // Потом ConcurrentAccountRequests берёт объект Recording оттуда как источник и делает dump событий (которые к этому моменту накопились в этом объекте Recording) в файл.
         application.addInitializers(
                 context ->
                 context.getBeanFactory()
