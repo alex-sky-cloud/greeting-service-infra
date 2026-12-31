@@ -23,6 +23,7 @@
 ## Оглавление
 
 - [1. Зачем нужен проект](#1-зачем-нужен-проект)
+    - [1.1. Что такое advisor](#11-что-такое-advisor)
 - [2. Что JFR записывает сам и чего не записывает](#2-что-jfr-записывает-сам-и-чего-не-записывает)
     - [2.1. Шаги `ApplicationStartup`](#21-шаги-applicationstartup)
     - [2.2. Что лежит в объекте `FlightRecorderStartupEvent`](#22-что-лежит-в-объекте-flightrecorderstartupevent)
@@ -84,6 +85,20 @@
 На запросе три виртуальных потока одновременно вызывают `GET /accounts/{id}` и `GET /accounts/{id}/payments`. Каждый запрос проходит через `@Transactional`, читает PostgreSQL и завершается `commit`.
 
 ![Рис. 1. Связь запуска Spring Boot, записи JFR, БД PostgreSQL и виртуальных потоков](images/01-project-overview.png)
+
+### 1.1. Что такое advisor
+
+<span style="color:#1A56C4;font-weight:700">Advisor</span> — правило на <span style="color:#1A56C4;font-weight:700">proxy</span>: какие методы перехватывать и что сделать вокруг вызова.
+
+У правила две части.
+
+<span style="color:#1A56C4;font-weight:700">Pointcut</span> — какие методы подходят. Например, методы с `@Transactional`.
+
+<span style="color:#1A56C4;font-weight:700">Advice</span> — что сделать, когда такой метод вызвали. Для транзакции это `TransactionInterceptor`: открыть транзакцию, вызвать метод сервиса, затем `commit` или `rollback`.
+
+Поэтому у <span style="color:#1A56C4;font-weight:700">proxy</span> `AccountServiceImpl` в списке <span style="color:#1A56C4;font-weight:700">advisors</span> виден `TransactionInterceptor`. Контроллер вызывает `findById()`, сначала срабатывает это правило, потом уже код сервиса.
+
+Как <span style="color:#1A56C4;font-weight:700">advisor</span> попадает на <span style="color:#1A56C4;font-weight:700">bean</span> в фазе `postProcessAfterInitialization` — пункт 6.5.
 
 ---
 
@@ -954,10 +969,10 @@ stop
 
 **Что такое auto-proxy.** **Auto-proxy** (автоматическое создание proxy) — механизм, в котором BPP сам решает, нужен ли **bean** **proxy**. Решение строится на **advisors**.
 
-**Advisor** (советник) — объект Spring AOP из двух частей:
+**Advisor** — объект Spring AOP из двух частей. Простыми словами это правило на **proxy**. Коротко — пункт 1.1.
 
-- **pointcut** (правило отбора) — какие классы и методы подходят, например «методы с `@Transactional`»;
-- **advice** (действие) — код, который выполняется вокруг подходящего метода, например `TransactionInterceptor` открывает и завершает транзакцию.
+- **pointcut** — какие классы и методы подходят, например методы с `@Transactional`;
+- **advice** — код, который выполняется вокруг подходящего метода, например `TransactionInterceptor` открывает и завершает транзакцию.
 
 Для каждого **bean** BPP семейства auto-proxy ищет **advisors**, чей **pointcut** подходит к классу **bean**. Если такие **advisors** есть, BPP возвращает **proxy**. Если нет, BPP возвращает исходный объект.
 

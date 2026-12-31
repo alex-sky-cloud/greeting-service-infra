@@ -5,7 +5,8 @@ package com.example.lifecycle.demo;
  *
  * <ul>
  *     <li>порядок ключей задаёт {@code application.yml} в списке {@code lifecycle.startup.reports};</li>
- *     <li>Spring читает этот список в {@link StartupProperties} и превращает строки yaml в константы этого enum;</li>
+ *     <li>Spring читает этот список в {@link com.example.lifecycle.demo.properties.StartupProperties}
+ *     и превращает строки yaml в константы этого enum;</li>
  *     <li>чтобы добавить новый тип отчёта, пользовательский класс {@link ConcurrentAccountRequests} не меняйте.</li>
  * </ul>
  *

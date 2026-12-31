@@ -1,5 +1,6 @@
-package com.example.lifecycle.demo;
+package com.example.lifecycle.demo.properties;
 
+import com.example.lifecycle.demo.ConcurrentAccountRequests;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;

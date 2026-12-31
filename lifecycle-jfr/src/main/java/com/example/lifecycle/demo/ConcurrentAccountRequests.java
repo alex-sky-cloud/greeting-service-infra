@@ -1,6 +1,10 @@
 package com.example.lifecycle.demo;
 
+import com.example.lifecycle.demo.impl.BeanPostProcessorChain;
+import com.example.lifecycle.demo.properties.DemoProperties;
+import com.example.lifecycle.demo.properties.StartupProperties;
 import com.example.lifecycle.jfr.PrintLifecycleRecording;
+import com.example.lifecycle.practice.PracticeReport;
 import jdk.jfr.Recording;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
@@ -57,19 +61,18 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
      * Принимает веб-контекст, настройки демонстрации, запись JFR, список отчётов и порядок ключей.
      *
      * <ul>
-     *     <li>параметр {@code startupReports} — место, где контейнер собирает реализации;</li>
-     *     <li>тип элемента списка — {@link StartupReport}: контейнер ищет все bean этого типа и передаёт их списком;</li>
-     *     <li>класс список не заполняет;</li>
-     *     <li>порядок печати берётся из метода {@code StartupProperties.getReports()};</li>
-     *     <li>это список {@link StartupReportKey} из yaml, не имена bean и не {@code @Order};</li>
-     *     <li>порт Tomcat класс не читает через {@code @Value}: его отдаёт уже запущенный веб-сервер.</li>
+     *     <li>{@code startupReports} — параметр конструктора, который является списком {@link StartupReport};</li>
+     *     <li>класс {@code ConcurrentAccountRequests} список {@code startupReports} не заполняет.
+     *     Этот список заполняет IoC-контейнер: он ищет все bean типа {@link StartupReport} и передаёт их в конструктор;</li>
+     *     <li>порядок печати задают ключи {@link StartupReportKey}, которые использует метод {@link #printStartupReports()}.
+     *     Сами ключи приходят из метода {@link StartupProperties#getReports()}.</li>
      * </ul>
      *
      * @param webServerContext   контекст с Tomcat, если веб-сервер запущен
      * @param demoProperties     число клиентов и повтор HTTP из yaml
      * @param recordingProvider  запись из {@code main}; в тесте её может не быть
-     * @param startupReports     все bean типа {@link StartupReport}
-     * @param startupProperties  ключи и порядок из {@code application.yml}
+     * @param startupReports     параметр конструктора, список {@link StartupReport}
+     * @param startupProperties  ключи {@link StartupReportKey} для метода {@link #printStartupReports()}
      */
     public ConcurrentAccountRequests(
             ObjectProvider<WebServerApplicationContext> webServerContext,
@@ -83,8 +86,10 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
         this.recording = recordingProvider.getIfAvailable();
         this.startupProperties = startupProperties;
 
-        // Spring отдаёт реализации списком, без ключа enum.
-        // mapByKey раскладывает их по getKey(), чтобы печатать в порядке yaml.
+        // Параметр startupReports — список реализаций интерфейса StartupReport.
+        // Реализация StartupReport — объект одного отчёта, который печатают после старта.
+        // Метод getKey() у этой реализации возвращает ключ типа StartupReportKey.
+        // Метод mapByKey() кладёт реализацию в Map<StartupReportKey, StartupReport> под этим ключом.
         this.reportsByKey = mapByKey(startupReports);
 
         printCollectedReports(
@@ -93,7 +98,29 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
     }
 
     /**
-     * Печатает отчёты по ключам из yaml, запускает клиентов, печатает JFR.
+     * Реализация метода {@link ApplicationRunner#run(ApplicationArguments)}.
+     *
+     * {@code ApplicationRunner} — интерфейс Spring Boot. Spring вызывает метод {@code run()}
+     * после старта {@code ApplicationContext}, когда bean уже созданы.
+     * Этот интерфейс нужен, чтобы выполнить код один раз сразу после старта приложения.
+     *
+     * В этом методе выполняются такие шаги:
+     * <ul>
+     *     <li>метод {@link #printStartupReports()} вызывает метод {@code print()} у каждой реализации
+     *     интерфейса {@link StartupReport}. Порядок вызова задают ключи {@link StartupReportKey}
+     *     из метода {@link StartupProperties#getReports()}.
+     *     <ul>
+     *         <li>{@link BeanPostProcessorChain} печатает порядок {@code BeanPostProcessor} и advisors у proxy;</li>
+     *         <li>{@link PracticeReport} печатает класс в {@code BeanDefinition}
+     *         и объект, который лежит в контейнере.</li>
+     *     </ul>
+     *     </li>
+     *     <li>метод {@link #runClients()} создаёт виртуальные потоки {@code user-N}
+     *     и каждый поток вызывает {@code GET /accounts/{id}} и {@code GET /accounts/{id}/payments}
+     *     у этого же приложения;</li>
+     *     <li>метод {@code Recording.dump()} копирует накопленные события JFR в файл {@code .jfr};</li>
+     *     <li>метод {@link PrintLifecycleRecording#print(java.nio.file.Path)} печатает шаги из этого файла в консоль.</li>
+     * </ul>
      *
      * @param args аргументы командной строки, не используются
      * @throws Exception если запрос или выгрузка записи не удались
@@ -111,10 +138,9 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
             return;
         }
 
-        // stop закрыл бы запись и мешал бы слушать порт.
-        // dump копирует буфер в файл, запись продолжает идти.
         Path recordingFile = recording.getDestination();
 
+        // Метод Recording.dump() копирует накопленные события в файл.
         recording.dump(recordingFile);
 
         try {
@@ -126,10 +152,25 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
     }
 
     /**
-     * Раскладывает реализации по ключу enum.
+     * Строит карту, чтобы вызвать реализации {@link StartupReport} в заданном порядке:
+     * <ul>
+     *     <li>каждая реализация делает свою работу в методе {@link StartupReport#print()};</li>
+     *     <li>IoC-контейнер отдаёт реализации списком без этого порядка;</li>
+     *     <li>метод {@link #printStartupReports()} должен вызвать их в порядке ключей {@link StartupReportKey}
+     *     из метода {@link StartupProperties#getReports()};</li>
+     *     <li>для этого нужна карта {@code Map<StartupReportKey, StartupReport>};</li>
+     *     <li>параметр {@code startupReports} — тот же список, который IoC-контейнер передал в конструктор
+     *     {@code ConcurrentAccountRequests};</li>
+     *     <li>IoC-контейнер ищет все bean типа {@link StartupReport} и передаёт их списком.
+     *     Метод {@code mapByKey()} список не заполняет;</li>
+     *     <li>у каждой реализации метод {@link StartupReport#getKey()} возвращает ключ {@link StartupReportKey};</li>
+     *     <li>метод {@code mapByKey()} кладёт реализацию в карту под этим ключом;</li>
+     *     <li>метод {@link #printStartupReports()} идёт по ключам из {@link StartupProperties#getReports()}
+     *     и для каждого ключа вызывает {@link StartupReport#print()} у реализации из карты.</li>
+     * </ul>
      *
-     * @param startupReports все реализации, которые собрал контейнер
-     * @return карта ключ → обработчик
+     * @param startupReports список реализаций {@link StartupReport} из конструктора
+     * @return карта: ключ {@link StartupReportKey} → реализация {@link StartupReport}
      */
     private Map<StartupReportKey, StartupReport> mapByKey(List<StartupReport> startupReports) {
 
@@ -149,9 +190,18 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
     }
 
     /**
-     * Печатает, какие реализации контейнер собрал и какой порядок задал yaml.
+     * Печатает в консоль, какие реализации {@link StartupReport} собрал IoC-контейнер
+     * и в каком порядке их вызовет метод {@link #printStartupReports()}:
+     * <ul>
+     *     <li>метод {@code printCollectedReports()} сам реализации не вызывает;</li>
+     *     <li>сначала печатает ключ и класс каждой реализации из карты {@code reportsByKey};</li>
+     *     <li>карту собрал метод {@link #mapByKey(java.util.List)};</li>
+     *     <li>затем печатает ключи {@link StartupReportKey} из метода {@link StartupProperties#getReports()};</li>
+     *     <li>параметр {@code when} — строка, в какой момент вызвали метод {@code printCollectedReports()}:
+     *     конструктор {@code ConcurrentAccountRequests} или метод {@link #printStartupReports()}.</li>
+     * </ul>
      *
-     * @param when момент: конструктор или вызов после старта
+     * @param when момент вызова: конструктор или метод {@link #printStartupReports()}
      */
     private void printCollectedReports(String when) {
 
@@ -172,11 +222,17 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
     }
 
     /**
-     * Сначала показывает собранные реализации, затем печатает отчёты в порядке yaml.
-     *
+     * Вызывает реализации {@link StartupReport} в заданном порядке:
      * <ul>
-     *     <li>чтобы добавить новый тип, этот метод не меняйте: константа в {@link StartupReportKey},
-     *     строка в yaml и новый класс-{@link StartupReport}.</li>
+     *     <li>сначала метод {@link #printCollectedReports(String)} печатает, какие реализации собрал IoC-контейнер
+     *     и какие ключи задал метод {@link StartupProperties#getReports()};</li>
+     *     <li>затем метод {@code printStartupReports()} идёт по ключам {@link StartupReportKey}
+     *     из метода {@link StartupProperties#getReports()};</li>
+     *     <li>для каждого ключа достаёт реализацию из карты {@code reportsByKey}
+     *     и вызывает метод {@link StartupReport#print()};</li>
+     *     <li>карту собрал метод {@link #mapByKey(java.util.List)};</li>
+     *     <li>чтобы добавить новый тип, метод {@code printStartupReports()} не меняют:
+     *     константа в {@link StartupReportKey}, строка в {@code application.yml} и новый класс-реализация от {@link StartupReport}.</li>
      * </ul>
      */
     private void printStartupReports() {

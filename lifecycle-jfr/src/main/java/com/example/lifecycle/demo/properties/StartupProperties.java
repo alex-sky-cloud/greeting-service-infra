@@ -1,5 +1,7 @@
-package com.example.lifecycle.demo;
+package com.example.lifecycle.demo.properties;
 
+import com.example.lifecycle.demo.StartupReport;
+import com.example.lifecycle.demo.StartupReportKey;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.ArrayList;

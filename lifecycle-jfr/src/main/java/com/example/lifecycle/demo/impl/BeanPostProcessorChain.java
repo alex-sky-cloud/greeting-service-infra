@@ -1,5 +1,8 @@
-package com.example.lifecycle.demo;
+package com.example.lifecycle.demo.impl;
 
+import com.example.lifecycle.demo.StartupReport;
+import com.example.lifecycle.demo.StartupReportKey;
+import com.example.lifecycle.demo.properties.StartupProperties;
 import org.springframework.aop.Advisor;
 import org.springframework.aop.framework.Advised;
 import org.springframework.beans.factory.config.BeanPostProcessor;

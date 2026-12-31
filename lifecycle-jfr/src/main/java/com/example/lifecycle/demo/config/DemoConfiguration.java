@@ -1,5 +1,7 @@
-package com.example.lifecycle.demo;
+package com.example.lifecycle.demo.config;
 
+import com.example.lifecycle.demo.properties.DemoProperties;
+import com.example.lifecycle.demo.properties.StartupProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
