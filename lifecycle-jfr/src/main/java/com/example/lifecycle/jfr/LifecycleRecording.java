@@ -7,11 +7,12 @@ import java.time.Duration;
 
 import jdk.jfr.Recording;
 
+
 /**
- * Открывает запись JFR до {@code refresh} контекста.
+ * Открывает запись JFR до вызова метода {@code refresh} из ApplicationContext.
  *
- * <p>По умолчанию JFR не пишет шаги Spring и наши callback bean.
- * Метод {@link #start} включает только те типы событий, по которым разбирают жизненный цикл.</p>
+ * <p>{@code new Recording()} создаёт запись без настроек. Типы событий выключены.
+ * Метод {@link #start} включает только те типы, по которым разбирают жизненный цикл.</p>
  */
 public final class LifecycleRecording {
 
@@ -19,10 +20,15 @@ public final class LifecycleRecording {
     }
 
     /**
-     * Создаёт запись и включает типы событий до {@code SpringApplication.run}.
+     * Создаёт запись и включает типы событий до метода {@code SpringApplication.run()}.
      *
-     * <p>Если открыть запись после {@code refresh}, шаги {@code instantiate} уже прошли мимо файла.
-     * Файл пишется в {@code destination}. При остановке JVM {@code dumpOnExit} дописывает запись.</p>
+     * <ul>
+     *     <li>запись нужно открыть до метода {@code ApplicationContext.refresh()},
+     *     иначе шаг {@code spring.beans.instantiate} не попадёт в файл;</li>
+     *     <li>файл пишется в параметр {@code destination};</li>
+     *     <li>если приложение остановить до сохранения файла,
+     *     метод {@code Recording.setDumpOnExit()} всё равно запишет файл на диск.</li>
+     * </ul>
      *
      * @param destination путь к {@code .jfr}
      * @return открытая запись
