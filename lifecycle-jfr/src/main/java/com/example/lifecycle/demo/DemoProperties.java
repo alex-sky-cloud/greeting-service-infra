@@ -7,8 +7,10 @@ import java.time.Duration;
 /**
  * Настройки демонстрации HTTP-клиентов из {@code application.yml}.
  *
- * <p>Число клиентов и повтор запроса к Tomcat читаются из {@code lifecycle.demo},
- * а не хранятся статическими полями в {@link ConcurrentAccountRequests}.</p>
+ * <ul>
+ *     <li>число клиентов и повтор запроса к Tomcat читаются из {@code lifecycle.demo};</li>
+ *     <li>их не хранят статическими полями в пользовательском классе {@link ConcurrentAccountRequests}.</li>
+ * </ul>
  */
 @ConfigurationProperties("lifecycle.demo")
 public class DemoProperties {

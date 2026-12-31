@@ -14,9 +14,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * Ошибочный {@code BeanPostProcessor} шага 3.
  *
- * <p>Интерфейс {@code Ordered} ставит обработчик в одну группу с создателем транзакционных proxy.
- * Конструктор требует {@link AccountService}, поэтому контейнер создаёт сервис раньше, чем рабочий список
- * обработчиков собран. Сервис остаётся без proxy, и вызов после старта идёт без транзакции.</p>
+ * <ul>
+ *     <li>интерфейс {@code Ordered} ставит обработчик в одну группу с создателем транзакционных proxy;</li>
+ *     <li>конструктор требует {@link AccountService}, поэтому контейнер создаёт сервис раньше, чем рабочий список
+ *     обработчиков собран;</li>
+ *     <li>сервис остаётся без proxy, и вызов после старта идёт без транзакции.</li>
+ * </ul>
  */
 @Component
 @ConditionalOnProperty(name = "lifecycle.practice.bpp", havingValue = "early")

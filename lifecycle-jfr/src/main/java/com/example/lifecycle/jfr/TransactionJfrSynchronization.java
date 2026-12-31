@@ -6,9 +6,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
  * Callback текущей transaction Spring: {@code commit} и завершение.
  *
  * <ul>
- *     <li>объект регистрирует сервис из {@code service.impl} внутри {@code @Transactional}-метода;</li>
- *     <li>Spring вызывает {@code beforeCommit} / {@code afterCommit} / {@code afterCompletion} на том же потоке;</li>
- *     <li>JFR сам эти callback не пишет, поэтому событие {@link TransactionStepEvent} ставится здесь.</li>
+ *     <li>объект регистрирует сервис из пакета {@code service.impl} внутри метода с {@code @Transactional};</li>
+ *     <li>Spring вызывает методы {@code beforeCommit()}, {@code afterCommit()} и {@code afterCompletion()} на том же потоке;</li>
+ *     <li>JFR сам эти callback не пишет, поэтому объект {@link TransactionStepEvent} создаётся здесь.</li>
  * </ul>
  */
 public class TransactionJfrSynchronization implements TransactionSynchronization {

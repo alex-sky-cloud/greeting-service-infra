@@ -8,7 +8,9 @@ import org.springframework.stereotype.Component;
 /**
  * Прогрев кэша тарифов из конспекта шага 10.
  *
- * <p>На шаге 7 proxy ещё нет, поэтому этот вызов нельзя ставить в {@code @PostConstruct}.</p>
+ * <ul>
+ *     <li>на шаге 7 proxy ещё нет, поэтому этот вызов нельзя ставить в метод с {@code @PostConstruct}.</li>
+ * </ul>
  */
 @Component
 public class CacheWarmupListener {

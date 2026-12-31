@@ -5,9 +5,11 @@ import org.springframework.stereotype.Component;
 /**
  * Оплата картой.
  *
- * <p>Этот класс отвечает за {@link PaymentType#CARD}.
- * Чтобы добавить другой тип оплаты, этот класс не меняйте: новая константа в {@link PaymentType}
- * и новый класс-{@link PaymentStrategy}.</p>
+ * <ul>
+ *     <li>этот класс отвечает за {@link PaymentType#CARD};</li>
+ *     <li>чтобы добавить другой тип оплаты, этот класс не меняйте: новая константа в {@link PaymentType}
+ *     и новый класс-{@link PaymentStrategy}.</li>
+ * </ul>
  */
 @Component
 public class CardPaymentStrategy implements PaymentStrategy {

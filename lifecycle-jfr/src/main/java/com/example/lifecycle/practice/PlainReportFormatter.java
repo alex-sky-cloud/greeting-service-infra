@@ -5,7 +5,9 @@ import org.springframework.stereotype.Service;
 /**
  * Обычный {@code @Service} без {@code @Transactional}, {@code @Async} и аспектов.
  *
- * <p>На шаге 9 proxy не создаётся.</p>
+ * <ul>
+ *     <li>на шаге 9 proxy не создаётся.</li>
+ * </ul>
  */
 @Service
 public class PlainReportFormatter {

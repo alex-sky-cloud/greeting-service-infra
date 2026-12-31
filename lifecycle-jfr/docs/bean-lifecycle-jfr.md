@@ -25,8 +25,16 @@
 - [1. Зачем нужен проект](#1-зачем-нужен-проект)
 - [2. Что JFR записывает сам и чего не записывает](#2-что-jfr-записывает-сам-и-чего-не-записывает)
     - [2.1. Шаги `ApplicationStartup`](#21-шаги-applicationstartup)
-    - [2.2. Какие шаги `ApplicationStartup` не показывает](#22-какие-шаги-applicationstartup-не-показывает)
-    - [2.3. Как проект дополняет запись](#23-как-проект-дополняет-запись)
+    - [2.2. Что лежит в объекте `FlightRecorderStartupEvent`](#22-что-лежит-в-объекте-flightrecorderstartupevent)
+    - [2.3. Какие шаги `ApplicationStartup` не показывает](#23-какие-шаги-applicationstartup-не-показывает)
+    - [2.4. Как проект дополняет запись](#24-как-проект-дополняет-запись)
+    - [2.5. Callback и событие `BeanStep`](#25-callback-и-событие-beanstep)
+    - [2.6. Pinning виртуального потока](#26-pinning-виртуального-потока)
+    - [2.7. Полное имя своего события в `enable()`](#27-полное-имя-своего-события-в-enable)
+    - [2.8. Событие `SocketRead`](#28-событие-socketread)
+    - [2.9. Событие `SocketWrite`](#29-событие-socketwrite)
+    - [2.10. Событие `TLSHandshake`](#210-событие-tlshandshake)
+    - [2.11. Установка соединения](#211-установка-соединения)
 - [3. Как устроен проект](#3-как-устроен-проект)
     - [3.1. Каталоги](#31-каталоги)
     - [3.2. Слои и пакеты](#32-слои-и-пакеты)
@@ -151,9 +159,67 @@ System.out.println("STARTUP  " + name + (tags.isEmpty() ? "" : "  " + tags));
 
 > `spring.beans.instantiate` — создание bean и его зависимостей. Теги: `beanName` — имя bean, `beanType` — тип, который запрошен в точке внедрения.
 
-В JFR эти шаги записаны как события `org.springframework.core.metrics.jfr.FlightRecorderStartupEvent` в категории **Spring Application**.
+В JFR эти шаги записаны как события `org.springframework.core.metrics.jfr.FlightRecorderStartupEvent` в категории **Spring Application**. Что лежит внутри объекта и что делает метод `withStackTrace()` — в пункте 2.2.
 
-### 2.2. Какие шаги `ApplicationStartup` не показывает
+### 2.2. Что лежит в объекте `FlightRecorderStartupEvent`
+
+**FlightRecorderStartupEvent** — класс, который хранит одно событие запуска в конкретный момент. Объект создаёт `FlightRecorderApplicationStartup`. Потом его читает Java Flight Recorder.
+
+Метод `Recording.enable()` включает запись объектов этого класса. Без этого вызова такие объекты в файл не попадут. Метод `withStackTrace()` включает трассировку стека для этого события.
+
+Когда Spring входит в метод `AbstractApplicationContext.refresh()`, он вызывает `applicationStartup.start("spring.context.refresh")`. `FlightRecorderApplicationStartup` создаёт объект и заполняет поля:
+
+```text
+
+eventId  = 1
+parentId = 0
+name     = spring.context.refresh
+tags     = (пока пусто)
+```
+
+`eventId` — номер этого шага. `parentId` — номер шага снаружи. `name` — строка, которую Spring сам передал в метод `start()`. Это метка шага, не имя нашего класса.
+
+Затем вызывается метод `begin()`. С этого момента JFR засекает длительность.
+
+Метод `withStackTrace()` говорит JFR: к этому событию приложи ещё снимок вызовов в потоке. Без `withStackTrace()` в объекте будут только `eventId`, `parentId`, `name` и `tags`. Со `withStackTrace()` рядом лежит список методов, которые тогда были на стеке. Это не `name` и не `tags`. Это как список методов в исключении: кто кого вызвал.
+
+Результат для шага `spring.context.refresh` выглядит так:
+
+```text
+
+eventId  = 1
+parentId = 0
+name     = spring.context.refresh
+tags     =
+стек:
+  AbstractApplicationContext.refresh
+  ServletWebServerApplicationContext.refresh
+  SpringApplication.refresh
+```
+
+Внизу стека — метод, который вызвал `start()`. Обычно это метод `AbstractApplicationContext.refresh()`.
+
+Внутри `refresh` Spring открывает вложенный шаг и снова вызывает `start("spring.beans.instantiate")`. У нового объекта родитель — шаг `1`:
+
+```text
+
+eventId  = 2
+parentId = 1
+name     = spring.beans.instantiate
+tags     = beanName=accountServiceImpl,beanType=...
+стек:
+  AbstractAutowireCapableBeanFactory.createBean
+  AbstractBeanFactory.doGetBean
+  AbstractApplicationContext.refresh
+```
+
+`name` ставит Spring. `tags` тоже ставит Spring, через метод `tag()`. Для шага `spring.beans.instantiate` он кладёт имя **bean** и тип. `accountServiceImpl` — пример из этого проекта: в этот момент создаётся именно этот **bean**. Для `dataSource` в `tags` будет другое имя.
+
+Стек у этого события другой: наверху методы создания **bean**, ниже тот же `refresh`.
+
+Когда шаг заканчивается, вызывается метод `end()`, в `tags` дописывают пары ключ=значение, затем метод `commit()`. Готовый объект вместе со стеком читает Java Flight Recorder и кладёт его в файл `.jfr`.
+
+### 2.3. Какие шаги `ApplicationStartup` не показывает
 
 `ApplicationStartup` записывает фазы контейнера: `refresh`, разбор конфигурационных классов и `instantiate`.
 
@@ -203,9 +269,9 @@ if (name.startsWith("demo.")) {
 STARTUP  demo.account-service.post-construct  beanName=accountServiceImpl
 ```
 
-Тот же вызов `start` можно поставить в `afterPropertiesSet` или в `BeanPostProcessor`. Тогда эти шаги тоже появятся как `STARTUP`. Остальные **callbacks** в этом проекте записаны событиями `BeanStep` и `TransactionStep`. Это раздел 2.3.
+Тот же вызов `start` можно поставить в `afterPropertiesSet` или в `BeanPostProcessor`. Тогда эти шаги тоже появятся как `STARTUP`. Остальные **callbacks** в этом проекте записаны событиями `BeanStep` и `TransactionStep`. Таблица типов — раздел 2.4. Что такое **callback** и как его включает метод `enable()` — пункт 2.5.
 
-### 2.3. Как проект дополняет запись
+### 2.4. Как проект дополняет запись
 
 Проект добавляет собственные события JFR и включает только нужные типы событий:
 
@@ -215,6 +281,8 @@ STARTUP  demo.account-service.post-construct  beanName=accountServiceImpl
 | `com.example.lifecycle.jfr.BeanStep` | `BeanSteps` и `LifecycleTraceProcessor` | конструктор, `Aware`, BPP before и after, `@PostConstruct`, **proxy**, destroy |
 | `com.example.lifecycle.jfr.TransactionStep` | сервисы `service.impl` и `TransactionJfrSynchronization` | вход в метод, `beforeCommit`, `afterCommit` |
 | `jdk.VirtualThreadStart` | JVM | потоки `user-1` … `user-3` |
+| `jdk.VirtualThreadPinned` | JVM | виртуальный поток ждал и не смог отцепиться от **carrier**; пункт 2.6 |
+| `jdk.SocketRead` | JVM | чтение с TCP-сокета, ожидание ответа PostgreSQL; пункт 2.8 |
 
 `LifecycleTraceProcessor` — собственный `BeanPostProcessor` проекта. Spring вызывает его для каждого **bean**, но он пишет событие только для инфраструктуры (`DataSource`, Flyway, `JdbcTemplate`, `entityManagerFactory`, `transactionManager`) и для **bean** слоёв `web`, `service`, `repository`. Остальные сотни **bean** Spring Boot он пропускает без записи.
 
@@ -227,6 +295,179 @@ STARTUP  demo.account-service.post-construct  beanName=accountServiceImpl
 **Перевод:**
 
 > Какую конфигурацию использовать, задают параметром командной строки `settings` при старте записи.
+
+### 2.5. Callback и событие `BeanStep`
+
+**Callback** — метод вашего объекта, который вызывает Spring в нужный момент жизненного цикла. Вы этот метод у контейнера сами не вызываете.
+
+```java
+
+@PostConstruct
+void warmAccountTable() {
+```
+
+Spring создал объект `AccountServiceImpl`. Затем Spring сам вызывает метод `warmAccountTable()`, потому что на нём стоит `@PostConstruct`. Этот вызов и есть **callback**.
+
+```java
+
+BeanSteps.commit(beanName, getClass(), "postConstruct", "seedRowsChecked=" + rows);
+```
+
+Пользовательский класс `BeanSteps` в этот момент создаёт объект `BeanStepEvent` и вызывает метод `commit()`. Контейнер события сам в файл ничего не кладёт.
+
+```java
+
+recording.enable("com.example.lifecycle.jfr.BeanStep")
+        .withStackTrace();
+```
+
+Метод `Recording.enable()` включает запись объектов класса `BeanStepEvent`. Без этого вызова объект создастся, а в файл `.jfr` не попадёт.
+
+Метод `withStackTrace()` включает трассировку стека для этого события. К объекту прилагается список методов Java, которые выполнялись, когда объект создали. Результат в записи выглядит так:
+
+```text
+
+BEAN  postConstruct  accountServiceImpl  AccountServiceImpl
+         CommonAnnotationBeanPostProcessor.postProcessBeforeInitialization
+         AbstractAutowireCapableBeanFactory.initializeBean
+```
+
+Наверху стека — метод Spring, который вызвал ваш **callback**. Ниже — методы, из которых этот вызов пришёл.
+
+Тот же приём у события `TransactionStep`: метод `enable()` включает запись объектов класса `TransactionStepEvent`, метод `withStackTrace()` кладёт стек вызова метода с `@Transactional`.
+
+Полный класс записи: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/LifecycleRecording.java`.
+
+Полный класс **callback** сервиса: `lifecycle-jfr/src/main/java/com/example/lifecycle/service/impl/AccountServiceImpl.java`.
+
+Как выглядит строка в `enable()` и какие методы из вашего класса из-за этого попадают в файл — пункт 2.7. Как увидеть **pinning** тех же виртуальных потоков — пункт 2.6.
+
+### 2.6. Pinning виртуального потока
+
+Клиенты `ConcurrentAccountRequests` работают в виртуальных потоках `user-N`. Обычно виртуальный поток, когда ждёт сеть, отцепляется от **carrier**. Тогда **carrier** может взять другой виртуальный поток.
+
+**Pinning** — другая ситуация. Виртуальный поток ждёт, но отцепиться от **carrier** не может. **Carrier** остаётся занят этим потоком.
+
+JVM в этот момент создаёт объект события `jdk.VirtualThreadPinned`. Этот объект потом читает Java Flight Recorder.
+
+Запись `new Recording()` создаётся без настроек. Поэтому этот тип нужно включить явно.
+
+```java
+
+recording.enable("jdk.VirtualThreadPinned")
+        .withThreshold(Duration.ofMillis(1))
+        .withStackTrace();
+```
+
+Метод `Recording.enable()` включает запись объектов `jdk.VirtualThreadPinned`. Без этого вызова такие объекты в файл не попадут.
+
+Метод `withThreshold()` задаёт порог. В файл попадёт только **pinning** дольше 1 мс. Короче 1 мс JVM объект всё равно может создать, JFR его не запишет.
+
+Метод `withStackTrace()` включает трассировку стека для этого события. Трассировка стека — список методов, которые выполнялись, когда объект события создали. По этому списку видно, на каком вызове поток держал **carrier**.
+
+Объекты попадают в файл `.jfr`. Консоль `PrintLifecycleRecording` печатает старт потоков `user-N`, а не **pinning**. Pinning смотрят в Java Mission Control или командой:
+
+```bash
+
+jfr print --events jdk.VirtualThreadPinned lifecycle-jfr/build/lifecycle.jfr
+```
+
+Полный класс записи: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/LifecycleRecording.java`.
+
+### 2.7. Полное имя своего события в `enable()`
+
+Чтобы **callbacks** вашего класса попали в файл `.jfr` вместе со стеком, в записи включают ваш тип события. В метод `Recording.enable()` передают не класс сервиса и не пакет целиком. Передают значение аннотации `@Name` у вашего класса-события. Это полная строка: пакет и короткое имя.
+
+Класс-событие в проекте выглядит так:
+
+```java
+
+@Name("com.example.lifecycle.jfr.BeanStep")
+public class BeanStepEvent extends Event {
+```
+
+Включение записи копирует ту же строку:
+
+```java
+
+recording.enable("com.example.lifecycle.jfr.BeanStep")
+        .withStackTrace();
+recording.enable("com.example.lifecycle.jfr.TransactionStep")
+        .withStackTrace();
+```
+
+Строка `com.example.lifecycle.jfr.BeanStep` совпадает с `@Name`. Класс Java при этом называется `BeanStepEvent`. Если передать в `enable()` имя `AccountServiceImpl` или имя `BeanStepEvent`, JFR будет искать другой тип события и ваши объекты в файл не запишет.
+
+Метод `withStackTrace()` включает трассировку стека для этого типа. Тогда у каждого события в файле лежит список методов, которые выполнялись, когда объект создали.
+
+В файл попадает не каждый метод класса подряд. Попадает каждый **callback**, из которого вызвали `BeanSteps.commit()` или запись `TransactionStep`. Модификатор метода для JFR не важен: подойдёт и `public`, и `private`. Аннотация сама файл не заполняет.
+
+Метод с `@PostConstruct` попадёт, если из него вызвали `BeanSteps.commit()`. Метод с `@Transactional` попадёт в событие `TransactionStep`, если его записали пользовательские классы `TransactionSteps` и `TransactionJfrSynchronization`. Конструктор и обычный метод — тот же приём: нужен вызов `commit` из этого метода.
+
+Пример из сервиса счетов. Метод `warmAccountTable()` — **callback** с `@PostConstruct`. Из него вызывают `BeanSteps.commit()`. После `enable("com.example.lifecycle.jfr.BeanStep").withStackTrace()` этот вызов лежит в файле вместе со стеком.
+
+Полный класс события: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/BeanStepEvent.java`.
+
+Полный класс записи: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/LifecycleRecording.java`.
+
+Как положить в тот же файл чтение и запись TCP-сокета — пункты 2.8 и 2.9.
+
+### 2.8. Событие `SocketRead`
+
+Если в файл `.jfr` нужно положить ожидание ответа на TCP-сокете, включают тип `jdk.SocketRead`. В этом проекте это уже сделано в пользовательском классе `LifecycleRecording`.
+
+```java
+
+recording.enable("jdk.SocketRead")
+        .withThreshold(Duration.ofMillis(1));
+```
+
+Метод `Recording.enable()` включает запись объектов `jdk.SocketRead`. Без этого вызова такие объекты в файл не попадут.
+
+Событие инициирует JVM: поток читает байты с TCP-сокета. Этот объект потом читает Java Flight Recorder.
+
+Это позволяет увидеть, сколько поток ждал ответ PostgreSQL. Клиенты `ConcurrentAccountRequests` читают счёт через JDBC и платежи через JPA. Тот же тип JVM создаёт, когда HTTP-клиент читает ответ Tomcat.
+
+Метод `withThreshold()` задаёт порог: в файл попадёт только чтение дольше 1 мс.
+
+### 2.9. Событие `SocketWrite`
+
+Если в файл `.jfr` нужно положить отправку байт на TCP-сокет, включают тип `jdk.SocketWrite`. В этом проекте этот тип пока не включён.
+
+```java
+
+recording.enable("jdk.SocketWrite")
+        .withThreshold(Duration.ofMillis(1));
+```
+
+Метод `Recording.enable()` включает запись объектов `jdk.SocketWrite`. Без этого вызова такие объекты в файл не попадут.
+
+Событие инициирует JVM: поток пишет байты в TCP-сокет. Этот объект потом читает Java Flight Recorder.
+
+Это позволяет увидеть отправку SQL на PostgreSQL, не ожидание ответа. Пара к `jdk.SocketRead`: запись — запрос, чтение — ответ.
+
+Метод `withThreshold()` задаёт порог: в файл попадёт только запись дольше 1 мс.
+
+### 2.10. Событие `TLSHandshake`
+
+Если соединение к базе или к HTTP идёт по TLS, и в файл `.jfr` нужно положить рукопожатие, включают тип `jdk.TLSHandshake`.
+
+```java
+
+recording.enable("jdk.TLSHandshake");
+```
+
+Метод `Recording.enable()` включает запись объектов `jdk.TLSHandshake`. Без этого вызова такие объекты в файл не попадут.
+
+Событие инициирует JVM после успешного TLS-рукопожатия. Этот объект потом читает Java Flight Recorder.
+
+Это позволяет увидеть, к какому узлу прошло рукопожатие и какой протокол выбрали. В этом проекте JDBC к PostgreSQL обычно без TLS, поэтому в пользовательском классе `LifecycleRecording` этот тип не включают.
+
+### 2.11. Установка соединения
+
+Отдельного события JFR на `connect` в JDK 27 нет. Строку `jdk.SocketConnect` в `enable()` добавить нельзя: такого типа JVM не создаёт.
+
+Это позволяет увидеть только уже установленный канал: отправку через `jdk.SocketWrite` и ожидание ответа через `jdk.SocketRead`.
 
 ---
 
@@ -863,6 +1104,8 @@ F -> B: postProcessAfterInitialization (получает proxy)
 У счёта 1 три платежа: `2500.00` и `120.00` проведены, `89.90` отклонён. Поэтому `completedTotal` равен `2620.00`: запрос с `@Query` складывает только платежи в состоянии `COMPLETED`.
 
 Стартовые **callbacks** **bean** выполняются на **platform**-потоке, который запускает Spring. Запросы уже выполняются на **virtual**-потоках.
+
+Если виртуальный поток `user-N` ждёт и не может отцепиться от **carrier**, JVM создаёт событие `jdk.VirtualThreadPinned`. Как его включить в ту же запись — пункт 2.6.
 
 ---
 

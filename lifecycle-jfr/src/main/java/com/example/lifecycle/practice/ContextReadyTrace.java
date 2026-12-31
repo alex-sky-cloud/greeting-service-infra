@@ -6,7 +6,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Пишет шаг 10: контекст готов, все singleton созданы, {@code ApplicationReadyEvent} уже отправлен.
+ * Ставит событие шага 10: контекст готов, все singleton созданы, {@code ApplicationReadyEvent} уже отправлен.
  */
 @Component
 public class ContextReadyTrace {

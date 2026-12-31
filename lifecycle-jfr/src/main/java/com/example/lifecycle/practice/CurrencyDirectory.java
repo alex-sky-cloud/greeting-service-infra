@@ -10,8 +10,10 @@ import java.util.Map;
 /**
  * Справочник валют из конспекта шага 7.
  *
- * <p>{@code load} ходит в {@link CurrencyRepository} через уже готовый proxy.
- * На сам {@code load} аннотация {@code @Transactional} не нужна.</p>
+ * <ul>
+ *     <li>метод {@code load()} ходит в {@link CurrencyRepository} через уже готовый proxy;</li>
+ *     <li>на сам метод {@code load()} аннотация {@code @Transactional} не нужна.</li>
+ * </ul>
  */
 @Component
 public class CurrencyDirectory {

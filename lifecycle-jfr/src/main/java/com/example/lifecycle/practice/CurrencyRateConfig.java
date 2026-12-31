@@ -8,8 +8,10 @@ import java.time.Duration;
 /**
  * Регистрирует {@link CurrencyRateProvider} с {@code initMethod} и {@code destroyMethod}.
  *
- * <p>Имена методов контейнер записывает в {@code BeanDefinition}. Сам {@code startRefresh}
- * здесь не вызывается.</p>
+ * <ul>
+ *     <li>имена методов контейнер записывает в {@code BeanDefinition};</li>
+ *     <li>сам метод {@code startRefresh()} здесь не вызывается.</li>
+ * </ul>
  */
 @Configuration
 public class CurrencyRateConfig {

@@ -11,7 +11,10 @@ import org.springframework.stereotype.Component;
 /**
  * Правильный путь шага 4 и шаг 10: загрузка счёта после того, как контекст готов.
  *
- * <p>Вызов идёт в {@link AccountService} из контейнера, то есть в proxy. Транзакция открывается.</p>
+ * <ul>
+ *     <li>вызов идёт в {@link AccountService} из контейнера, то есть в proxy;</li>
+ *     <li>транзакция открывается.</li>
+ * </ul>
  */
 @Component
 @ConditionalOnProperty(name = "lifecycle.practice.constructor-load", havingValue = "ready")

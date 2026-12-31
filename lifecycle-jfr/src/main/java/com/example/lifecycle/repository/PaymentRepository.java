@@ -17,13 +17,13 @@ import java.util.List;
  *     <li>proxy создаёт {@code JpaRepositoryFactoryBean}, а не {@code BeanPostProcessor}; поэтому класс bean
  *     {@code paymentRepository} в выводе {@code [proxy]} — {@code jdk.proxy...}, а не CGLIB, а target —
  *     {@code SimpleJpaRepository};</li>
- *     <li>фазы {@code postProcessBeforeInitialization} и {@code postProcessAfterInitialization} проходит сам
- *     {@code JpaRepositoryFactoryBean}; готовый proxy из {@code getObject()} получает только
- *     {@code postProcessAfterInitialization};</li>
+     *     <li>методы {@code postProcessBeforeInitialization()} и {@code postProcessAfterInitialization()} проходит сам
+     *     {@code JpaRepositoryFactoryBean}; готовый proxy из метода {@code getObject()} получает только
+     *     {@code postProcessAfterInitialization()};</li>
  *     <li>в этой фазе {@code PersistenceExceptionTranslationPostProcessor} не оборачивает proxy второй раз, а
  *     добавляет свой advisor в уже готовый proxy;</li>
- *     <li>{@link CrudRepository} даёт готовые методы {@code findById}, {@code findAll}, {@code save},
- *     {@code deleteById} и другие;</li>
+     *     <li>{@link CrudRepository} даёт готовые методы {@code findById()}, {@code findAll()}, {@code save()},
+     *     {@code deleteById()} и другие;</li>
  *     <li>методы {@code CrudRepository} уже транзакционные: на {@code SimpleJpaRepository} стоит
  *     {@code @Transactional(readOnly = true)}.</li>
  * </ul>
@@ -33,18 +33,21 @@ public interface PaymentRepository extends CrudRepository<Payment, Long> {
     /**
      * Derived query (запрос, выведенный из имени метода): платежи счёта, новые сверху.
      *
-     * <p>Spring Data разбирает имя метода: {@code findBy} — выборка, {@code AccountId} — условие по полю
-     * {@code accountId}, {@code OrderByCreatedAtDesc} — сортировка по {@code createdAt} по убыванию.
-     * Запрос в консоли PostgreSQL для счёта {@code 1}:</p>
+     * <ul>
+     *     <li>Spring Data разбирает имя метода: {@code findBy} — выборка, {@code AccountId} — условие по полю
+     *     {@code accountId}, {@code OrderByCreatedAtDesc} — сортировка по {@code createdAt} по убыванию;</li>
+     *     <li>запрос в консоли PostgreSQL для счёта {@code 1}:</li>
+     * </ul>
      * <pre>{@code
      * select id, account_id, amount, created_at, purpose, status
      * from lifecycle_jfr.payments
      * where account_id = 1
      * order by created_at desc;
      * }</pre>
-     *
-     * <p>Запрос возвращает все платежи счёта в обратном хронологическом порядке. Индекс
-     * {@code idx_payments_account_created} из миграции {@code V3} покрывает и условие, и сортировку.</p>
+     * <ul>
+     *     <li>запрос возвращает все платежи счёта в обратном хронологическом порядке;</li>
+     *     <li>индекс {@code idx_payments_account_created} из миграции {@code V3} покрывает и условие, и сортировку.</li>
+     * </ul>
      *
      * @param accountId номер счёта, например {@code 1}
      * @return платежи счёта, пустой список, если платежей нет
@@ -54,18 +57,21 @@ public interface PaymentRepository extends CrudRepository<Payment, Long> {
     /**
      * Запрос {@code @Query} на JPQL: сумма платежей счёта в заданном состоянии.
      *
-     * <p>JPQL пишется по именам класса и полей ({@code Payment}, {@code accountId}), а не по именам таблицы и колонок.
-     * Hibernate переводит его в SQL. Запрос в консоли PostgreSQL для счёта {@code 1} и состояния
-     * {@code COMPLETED}:</p>
+     * <ul>
+     *     <li>JPQL пишется по именам класса и полей ({@code Payment}, {@code accountId}), а не по именам таблицы и колонок;</li>
+     *     <li>Hibernate переводит его в SQL;</li>
+     *     <li>запрос в консоли PostgreSQL для счёта {@code 1} и состояния {@code COMPLETED}:</li>
+     * </ul>
      * <pre>{@code
      * select coalesce(sum(amount), 0)
      * from lifecycle_jfr.payments
      * where account_id = 1
      *   and status = 'COMPLETED';
      * }</pre>
-     *
-     * <p>Запрос возвращает одно число. {@code coalesce} превращает {@code null} в {@code 0}, если подходящих платежей
-     * нет.</p>
+     * <ul>
+     *     <li>запрос возвращает одно число;</li>
+     *     <li>{@code coalesce} превращает {@code null} в {@code 0}, если подходящих платежей нет.</li>
+     * </ul>
      *
      * @param accountId номер счёта
      * @param status    состояние платежа, например {@code COMPLETED}

@@ -11,16 +11,15 @@ import org.springframework.stereotype.Component;
  * Печатает после старта, какие {@code BeanPostProcessor} вызывает контейнер и в каком порядке.
  *
  * <ul>
- *     <li>порядок списка — это порядок вызова {@code postProcessBeforeInitialization} и
- *     {@code postProcessAfterInitialization} для каждого bean;</li>
- *     <li>по списку видно, почему {@code @PostConstruct} идёт после нашего {@code LifecycleTraceProcessor}:
+ *     <li>порядок списка — это порядок вызова методов {@code postProcessBeforeInitialization()} и
+ *     {@code postProcessAfterInitialization()} для каждого bean;</li>
+ *     <li>по списку видно, почему {@code @PostConstruct} идёт после пользовательского класса {@code LifecycleTraceProcessor}:
  *     {@code CommonAnnotationBeanPostProcessor} стоит ниже;</li>
- *     <li>для proxy печатаются advisors: по ним видно, кто обернул bean и зачем.</li>
+ *     <li>для proxy печатаются advisors: по ним видно, кто обернул bean и зачем;</li>
+ *     <li>этот класс отвечает за ключ {@link StartupReportKey#BEAN_POST_PROCESSOR_CHAIN};</li>
+ *     <li>чтобы добавить другой тип отчёта, этот класс не меняйте: новая константа в {@link StartupReportKey},
+ *     строка в {@code application.yml} и новый класс-{@link StartupReport}.</li>
  * </ul>
- *
- * <p>Этот класс отвечает за ключ {@link StartupReportKey#BEAN_POST_PROCESSOR_CHAIN}.
- * Чтобы добавить другой тип отчёта, этот класс не меняйте: новая константа в {@link StartupReportKey},
- * строка в {@code application.yml} и новый класс-{@link StartupReport}.</p>
  */
 @Component
 public class BeanPostProcessorChain implements StartupReport {

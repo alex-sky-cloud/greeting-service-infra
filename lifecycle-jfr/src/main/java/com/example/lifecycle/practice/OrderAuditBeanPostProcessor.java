@@ -13,8 +13,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * Правильный {@code BeanPostProcessor} из конспекта шага 3.
  *
- * <p>В конструктор передают {@link ObjectProvider}{@code <OrderService>}, а не сам сервис.
- * Аудит вызывается в {@code afterSingletonsInstantiated}, когда proxy уже на месте.</p>
+ * <ul>
+ *     <li>в конструктор передают {@link ObjectProvider}{@code <OrderService>}, а не сам сервис;</li>
+ *     <li>аудит вызывается в методе {@code afterSingletonsInstantiated()}, когда proxy уже на месте.</li>
+ * </ul>
  */
 @Component
 public class OrderAuditBeanPostProcessor

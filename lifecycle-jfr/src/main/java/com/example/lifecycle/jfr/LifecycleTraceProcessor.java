@@ -13,32 +13,29 @@ import org.springframework.transaction.PlatformTransactionManager;
 import javax.sql.DataSource;
 
 /**
- * {@code BeanPostProcessor} только для bean, которые нужны в разборе жизненного цикла.
+ * Пользовательский класс {@code BeanPostProcessor} только для bean, которые нужны в разборе жизненного цикла.
  *
  * <ul>
- *     <li>на шаге {@code populateBean} пишет {@code populateBean}: этот метод вызывают только
- *     {@code InstantiationAwareBeanPostProcessor}, обычный {@code BeanPostProcessor} сюда не попадает;</li>
- *     <li>до инициализации пишет {@code postProcessBeforeInitialization};</li>
- *     <li>после инициализации пишет {@code postProcessAfterInitialization} и класс объекта: у {@code @Transactional}
- *     сервиса здесь уже CGLIB-proxy;</li>
+ *     <li>метод {@code postProcessProperties()} создаёт объект {@code BeanStepEvent} для шага {@code populateBean}:
+ *     этот метод вызывают только у {@code InstantiationAwareBeanPostProcessor}, обычный {@code BeanPostProcessor} сюда не попадает;</li>
+ *     <li>метод {@code postProcessBeforeInitialization()} создаёт объект {@code BeanStepEvent} до инициализации;</li>
+ *     <li>метод {@code postProcessAfterInitialization()} создаёт объект {@code BeanStepEvent} после инициализации и указывает класс объекта:
+ *     у сервиса с {@code @Transactional} здесь уже CGLIB-proxy;</li>
  *     <li>остальные bean контейнера пропускает, чтобы запись JFR не заполнялась сотнями служебных имён.</li>
- * </ul>
- *
- * <p>Условие записи:</p>
- * <ul>
- *     <li>имя bean из списка {@code accountServiceImpl}, {@code jdbcAccountRepository}, {@code paymentRepository},
- *     {@code entityManagerFactory}, {@code transactionManager} и соседних;</li>
- *     <li>или тип {@code DataSource}, {@code Flyway}, {@code PlatformTransactionManager}, {@code JdbcOperations}.</li>
+ *     <li>в запись попадает имя bean из списка {@code accountServiceImpl}, {@code jdbcAccountRepository} и соседних
+ *     или тип {@code DataSource}, {@code Flyway}, {@code PlatformTransactionManager}, {@code JdbcOperations}.</li>
  * </ul>
  */
 @Component
 public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProcessor {
 
     /**
-     * Шаг заполнения свойств после конструктора и до {@code Aware}.
+     * Шаг заполнения свойств после конструктора и до методов {@code Aware}.
      *
-     * <p>Контейнер вызывает этот метод из {@code populateBean}. Обычный {@code BeanPostProcessor} без
-     * {@code InstantiationAwareBeanPostProcessor} сюда не попадает.</p>
+     * <ul>
+     *     <li>контейнер вызывает этот метод из {@code populateBean};</li>
+     *     <li>обычный {@code BeanPostProcessor} без {@code InstantiationAwareBeanPostProcessor} сюда не попадает.</li>
+     * </ul>
      *
      * @param propertyValues свойства, которые контейнер собирается записать
      * @param bean           созданный объект
@@ -54,7 +51,7 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
     }
 
     /**
-     * Шаг до {@code @PostConstruct} и {@code afterPropertiesSet}.
+     * Шаг до метода с {@code @PostConstruct} и метода {@code afterPropertiesSet()}.
      *
      * @param bean     созданный объект
      * @param beanName имя bean
@@ -69,7 +66,7 @@ public class LifecycleTraceProcessor implements InstantiationAwareBeanPostProces
     }
 
     /**
-     * Шаг после инициализации. Здесь {@code AccountServiceImpl} уже обёрнут транзакционным proxy.
+     * Шаг после инициализации. Здесь объект {@code AccountServiceImpl} уже обёрнут транзакционным proxy.
      *
      * @param bean     объект после инициализации, возможно proxy
      * @param beanName имя bean

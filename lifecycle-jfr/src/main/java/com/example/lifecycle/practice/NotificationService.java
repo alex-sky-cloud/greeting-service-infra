@@ -7,7 +7,9 @@ import org.springframework.stereotype.Service;
 /**
  * Отправка чека из конспекта шага 9.
  *
- * <p>{@code AsyncAnnotationBeanPostProcessor} оборачивает bean из‑за {@code @Async}.</p>
+ * <ul>
+ *     <li>{@code AsyncAnnotationBeanPostProcessor} оборачивает bean из‑за {@code @Async}.</li>
+ * </ul>
  */
 @Service
 public class NotificationService {

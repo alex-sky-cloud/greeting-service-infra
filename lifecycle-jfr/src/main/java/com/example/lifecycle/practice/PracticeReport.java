@@ -11,12 +11,13 @@ import org.springframework.stereotype.Component;
 /**
  * Печатает, какой класс записан в {@code BeanDefinition} и какой объект лежит в контейнере.
  *
- * <p>Нужен для шагов 2 и 3: у {@code @Configuration} в определении уже CGLIB-подкласс, а у сервиса подкласс
- * появляется только как AOP-proxy после шага 9.</p>
- *
- * <p>Этот класс отвечает за ключ {@link StartupReportKey#PRACTICE}.
- * Чтобы добавить другой тип отчёта, этот класс не меняйте: новая константа в {@link StartupReportKey},
- * строка в {@code application.yml} и новый класс-{@link StartupReport}.</p>
+ * <ul>
+ *     <li>нужен для шагов 2 и 3: у {@code @Configuration} в определении уже CGLIB-подкласс, а у сервиса подкласс
+ *     появляется только как AOP-proxy после шага 9;</li>
+ *     <li>этот класс отвечает за ключ {@link StartupReportKey#PRACTICE};</li>
+ *     <li>чтобы добавить другой тип отчёта, этот класс не меняйте: новая константа в {@link StartupReportKey},
+ *     строка в {@code application.yml} и новый класс-{@link StartupReport}.</li>
+ * </ul>
  */
 @Component
 public class PracticeReport implements StartupReport {

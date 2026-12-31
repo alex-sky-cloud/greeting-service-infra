@@ -15,23 +15,26 @@ import java.time.OffsetDateTime;
 /**
  * Сущность JPA: строка таблицы {@code lifecycle_jfr.payments}.
  *
- * <p>Почему это обычный класс, а не {@code record}:</p>
  * <ul>
- *     <li>Hibernate создаёт объект через конструктор без аргументов и затем заполняет поля из строки таблицы;</li>
- *     <li>для ленивой загрузки Hibernate создаёт подкласс сущности, поэтому класс и его методы не должны быть
- *     {@code final};</li>
- *     <li>{@code record} всегда {@code final} и не имеет конструктора без аргументов, поэтому сущностью быть не может.</li>
+ *     <li>почему это обычный класс, а не {@code record}:
+ *         <ul>
+ *             <li>Hibernate создаёт объект через конструктор без аргументов и затем заполняет поля из строки таблицы;</li>
+ *             <li>для ленивой загрузки Hibernate создаёт подкласс сущности, поэтому класс и его методы не должны быть
+ *             {@code final};</li>
+ *             <li>{@code record} всегда {@code final} и не имеет конструктора без аргументов, поэтому сущностью быть не может.</li>
+ *         </ul>
+ *     </li>
+ *     <li>почему поле {@code accountId}, а не связь {@code @ManyToOne Account}:
+ *         <ul>
+ *             <li>счёт в проекте читает {@code JdbcTemplate}, и {@link com.example.lifecycle.domain.model.Account} не является
+ *             сущностью JPA;</li>
+ *             <li>связь в базе всё равно есть: внешний ключ {@code payments.account_id → accounts.id} из миграции {@code V3}.</li>
+ *         </ul>
+ *     </li>
+ *     <li>схему таблицы создаёт Flyway;</li>
+ *     <li>Hibernate при старте только сверяет поля этого класса с колонками таблицы:
+ *     так задано {@code spring.jpa.hibernate.ddl-auto: validate}.</li>
  * </ul>
- *
- * <p>Почему поле {@code accountId}, а не связь {@code @ManyToOne Account}:</p>
- * <ul>
- *     <li>счёт в проекте читает {@code JdbcTemplate}, и {@link com.example.lifecycle.domain.model.Account} не является
- *     сущностью JPA;</li>
- *     <li>связь в базе всё равно есть: внешний ключ {@code payments.account_id → accounts.id} из миграции {@code V3}.</li>
- * </ul>
- *
- * <p>Схему таблицы создаёт Flyway. Hibernate при старте только сверяет поля этого класса с колонками таблицы:
- * так задано {@code spring.jpa.hibernate.ddl-auto: validate}.</p>
  */
 @Entity
 @Table(name = "payments")

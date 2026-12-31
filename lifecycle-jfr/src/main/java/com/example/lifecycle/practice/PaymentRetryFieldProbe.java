@@ -7,8 +7,10 @@ import org.springframework.stereotype.Component;
 /**
  * Ошибочный путь шага 5: поле с {@code @Value} читают в конструкторе.
  *
- * <p>Конструктор выполняется на шаге 4. Поле {@code maxAttempts} заполняется только на шаге 5,
- * поэтому здесь оно ещё равно 0, и приложение не стартует.</p>
+ * <ul>
+ *     <li>конструктор выполняется на шаге 4;</li>
+ *     <li>поле {@code maxAttempts} заполняется только на шаге 5, поэтому здесь оно ещё равно 0, и приложение не стартует.</li>
+ * </ul>
  */
 @Component
 @ConditionalOnProperty(name = "lifecycle.practice.value", havingValue = "field")

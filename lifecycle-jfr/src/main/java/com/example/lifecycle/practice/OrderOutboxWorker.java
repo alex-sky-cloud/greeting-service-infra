@@ -9,7 +9,10 @@ import org.springframework.stereotype.Component;
 /**
  * Фоновый обработчик outbox из конспекта шага 6.
  *
- * <p>Имя bean контейнер передаёт сам через {@link BeanNameAware}. В код его не записывают строкой.</p>
+ * <ul>
+ *     <li>имя bean контейнер передаёт сам через метод {@code BeanNameAware.setBeanName()};</li>
+ *     <li>в код его не записывают строкой.</li>
+ * </ul>
  */
 @Component
 public class OrderOutboxWorker implements BeanNameAware {

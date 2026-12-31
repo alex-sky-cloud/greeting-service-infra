@@ -9,7 +9,9 @@ import java.util.concurrent.Executors;
 /**
  * Thread pool сброса аудита из конспекта шага 11.
  *
- * <p>У {@code ExecutorService} есть публичный {@code shutdown()}, его указывают в {@code destroyMethod}.</p>
+ * <ul>
+ *     <li>у {@code ExecutorService} есть публичный метод {@code shutdown()}, его указывают в {@code destroyMethod}.</li>
+ * </ul>
  */
 @Configuration
 public class AuditConfig {

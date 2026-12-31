@@ -6,8 +6,10 @@ import org.springframework.stereotype.Component;
 /**
  * Клиент платёжного шлюза из конспекта шага 5.
  *
- * <p>Число попыток приходит аргументом конструктора из уже заполненного
- * {@link PaymentRetryProperties}. Поле с {@code @Value} здесь не читают.</p>
+ * <ul>
+ *     <li>число попыток приходит аргументом конструктора из уже заполненного {@link PaymentRetryProperties};</li>
+ *     <li>поле с {@code @Value} здесь не читают.</li>
+ * </ul>
  */
 @Component
 public class PaymentClient {

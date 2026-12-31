@@ -24,7 +24,7 @@ public class AccountController {
     private final AccountService accounts;
 
     /**
-     * Сохраняет сервис и пишет в JFR, какой объект пришёл: это proxy {@code AccountServiceImpl$$SpringCGLIB$$0}.
+     * Сохраняет сервис и создаёт объект {@code BeanStepEvent}: в конструктор пришёл proxy {@code AccountServiceImpl$$SpringCGLIB$$0}.
      *
      * @param accounts сервис счетов
      */

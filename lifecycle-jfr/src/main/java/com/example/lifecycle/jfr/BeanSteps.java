@@ -1,12 +1,12 @@
 package com.example.lifecycle.jfr;
 
 /**
- * Пишет событие {@link BeanStepEvent} и строку в консоль.
+ * Создаёт объект {@link BeanStepEvent} и печатает строку в консоль.
  *
  * <ul>
- *     <li>запись идёт только если вызвали этот метод: лишние bean в JFR не попадают;</li>
+ *     <li>событие появляется только после вызова метода {@link #commit()};</li>
  *     <li>поле {@code virtualThread} показывает, виртуальный ли текущий поток;</li>
- *     <li>строка {@code [lifecycle]} дублирует событие, если файл {@code .jfr} ещё не открывали.</li>
+ *     <li>строка {@code [lifecycle]} дублирует событие в консоли, если файл {@code .jfr} ещё не открывали.</li>
  * </ul>
  */
 public final class BeanSteps {
@@ -18,10 +18,10 @@ public final class BeanSteps {
      * Фиксирует шаг жизненного цикла.
      *
      * <ul>
-     *     <li>{@code beanName} — имя bean в {@code ApplicationContext}, например {@code accountServiceImpl};</li>
-     *     <li>{@code beanType} — класс объекта на этом шаге: до proxy это {@code AccountServiceImpl}, после — CGLIB;</li>
-     *     <li>{@code step} — имя callback, как в {@link BeanStepEvent};</li>
-     *     <li>{@code detail} — уточнение, например тип {@code DataSource} или что создан proxy.</li>
+     *     <li>параметр {@code beanName} — имя bean в {@code ApplicationContext}, например {@code accountServiceImpl};</li>
+     *     <li>параметр {@code beanType} — класс объекта на этом шаге: до proxy это {@code AccountServiceImpl}, после — CGLIB;</li>
+     *     <li>параметр {@code step} — имя callback, как в {@link BeanStepEvent};</li>
+     *     <li>параметр {@code detail} — уточнение, например тип {@code DataSource} или что создан proxy.</li>
      * </ul>
      *
      * @param beanName имя bean

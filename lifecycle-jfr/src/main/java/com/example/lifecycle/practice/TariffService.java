@@ -7,7 +7,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Тарифы из конспекта шага 10.
  *
- * <p>Прогрев кэша вызывает слушатель после {@code ApplicationReadyEvent}, через proxy.</p>
+ * <ul>
+ *     <li>прогрев кэша вызывает слушатель после {@code ApplicationReadyEvent}, через proxy.</li>
+ * </ul>
  */
 @Service
 public class TariffService {

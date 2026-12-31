@@ -8,12 +8,13 @@ import java.util.List;
 /**
  * Настройки стартовых отчётов из {@code application.yml}.
  *
- * <p>Список {@code reports} — ключи {@link StartupReportKey} в том порядке, в каком блоки
- * должны появиться в консоли. Spring сам читает yaml и заполняет этот объект.</p>
- *
- * <p>Чтобы добавить новый тип отчёта, константу добавьте в {@link StartupReportKey},
- * ту же константу — в {@code lifecycle.startup.reports}, и создайте класс-{@link StartupReport}.
- * Этот класс свойств менять не нужно: новый ключ попадёт в список сам.</p>
+ * <ul>
+ *     <li>список {@code reports} — ключи {@link StartupReportKey} в том порядке, в каком блоки должны появиться в консоли;</li>
+ *     <li>Spring сам читает yaml и заполняет этот объект;</li>
+ *     <li>чтобы добавить новый тип отчёта, константу добавьте в {@link StartupReportKey},
+ *     ту же константу — в {@code lifecycle.startup.reports}, и создайте класс-{@link StartupReport};</li>
+ *     <li>этот класс свойств менять не нужно: новый ключ попадёт в список сам.</li>
+ * </ul>
  */
 @ConfigurationProperties("lifecycle.startup")
 public class StartupProperties {

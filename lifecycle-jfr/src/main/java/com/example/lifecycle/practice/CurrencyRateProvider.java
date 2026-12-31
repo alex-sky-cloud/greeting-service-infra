@@ -15,8 +15,11 @@ import java.util.concurrent.TimeUnit;
 /**
  * Курсы валют из конспекта шага 8.
  *
- * <p>Порядок: {@code @PostConstruct} на шаге 7, затем {@code afterPropertiesSet},
- * затем {@code startRefresh} из {@code initMethod}. {@code stopRefresh} — шаг 11.</p>
+ * <ul>
+ *     <li>порядок: метод с {@code @PostConstruct} на шаге 7, затем метод {@code afterPropertiesSet()},
+ *     затем метод {@code startRefresh()} из {@code initMethod};</li>
+ *     <li>метод {@code stopRefresh()} — шаг 11.</li>
+ * </ul>
  */
 public class CurrencyRateProvider implements InitializingBean {
 

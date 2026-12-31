@@ -11,8 +11,11 @@ import java.util.concurrent.ExecutorService;
 /**
  * Буфер аудита из конспекта шага 11.
  *
- * <p>Сначала {@code @PreDestroy}: остаток ещё можно сбросить, пока {@code auditExecutor} жив.
- * Затем {@code destroy()}. Сам executor останавливается позже, как зависимость.</p>
+ * <ul>
+ *     <li>сначала метод с {@code @PreDestroy}: остаток ещё можно сбросить, пока {@code auditExecutor} жив;</li>
+ *     <li>затем метод {@code destroy()};</li>
+ *     <li>сам executor останавливается позже, как зависимость.</li>
+ * </ul>
  */
 @Component
 public class AuditBuffer implements DisposableBean {

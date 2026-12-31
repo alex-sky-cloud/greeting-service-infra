@@ -12,18 +12,17 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Печатает из {@code .jfr} только шаги, которые подтверждают жизненный цикл bean.
+ * Читает файл {@code .jfr} и печатает только шаги жизненного цикла bean.
  *
  * <ul>
- *     <li>Spring {@code FlightRecorderStartupEvent} — {@code spring.context.refresh}, разбор {@code @Configuration},
- *     {@code spring.beans.instantiate} для {@code dataSource}, {@code flyway}, {@code accountServiceImpl};</li>
- *     <li>{@link BeanStepEvent} — callback конструктора, {@code BeanPostProcessor}, {@code @PostConstruct};</li>
- *     <li>{@link TransactionStepEvent} — вход в {@code @Transactional} и {@code commit};</li>
- *     <li>{@code jdk.VirtualThreadStart} — потоки {@code user-1} … {@code user-3}.</li>
+ *     <li>класс {@code FlightRecorderStartupEvent} — контейнер шага запуска Spring:
+ *     шаг {@code spring.context.refresh}, разбор {@code @Configuration},
+ *     шаг {@code spring.beans.instantiate} для {@code dataSource}, {@code flyway}, {@code accountServiceImpl};</li>
+ *     <li>пользовательский класс {@link BeanStepEvent} — контейнер callback конструктора, {@code BeanPostProcessor}, {@code @PostConstruct};</li>
+ *     <li>пользовательский класс {@link TransactionStepEvent} — контейнер входа в метод с {@code @Transactional} и {@code commit};</li>
+ *     <li>событие JVM {@code jdk.VirtualThreadStart} — потоки {@code user-1} … {@code user-3};</li>
+ *     <li>для каждого события печатаются кадры стека пакетов {@code org.springframework} и {@code com.example.lifecycle}.</li>
  * </ul>
- *
- * <p>У каждого события печатаются кадры стека {@code org.springframework} и {@code com.example.lifecycle}:
- * по ним видно, какой класс контейнера вызвал шаг.</p>
  */
 public final class PrintLifecycleRecording {
 
@@ -43,7 +42,7 @@ public final class PrintLifecycleRecording {
     /**
      * Точка входа для Gradle-задачи {@code printLifecycleJfr}.
      *
-     * @param args первый аргумент — путь к {@code .jfr}; если его нет, берётся {@code build/lifecycle.jfr}
+     * @param args первый аргумент — путь к файлу {@code .jfr}; если его нет, берётся {@code build/lifecycle.jfr}
      * @throws IOException если файл нельзя прочитать
      */
     public static void main(String[] args) throws IOException {
@@ -100,9 +99,9 @@ public final class PrintLifecycleRecording {
     }
 
     /**
-     * Печатает шаг Spring, если это общая фаза контекста или instantiate нужного bean.
+     * Печатает шаг запуска Spring, если это общая фаза контекста или шаг {@code spring.beans.instantiate} нужного bean.
      *
-     * @param event событие {@code FlightRecorderStartupEvent}
+     * @param event объект класса {@code FlightRecorderStartupEvent}
      * @return {@code true}, если строка напечатана
      */
     private static boolean printStartup(RecordedEvent event) {
@@ -160,7 +159,7 @@ public final class PrintLifecycleRecording {
     }
 
     /**
-     * Оставляет фазы контейнера и {@code instantiate} бинов демонстрации.
+     * Оставляет фазы контейнера и шаг {@code spring.beans.instantiate} bean демонстрации.
      *
      * @param name имя шага {@code ApplicationStartup}
      * @param tags строка тегов {@code beanName=...,beanType=...}

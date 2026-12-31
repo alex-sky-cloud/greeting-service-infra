@@ -7,7 +7,9 @@ import org.springframework.stereotype.Component;
 /**
  * Правильный путь шага 5: число попыток приходит аргументом конструктора.
  *
- * <p>{@link PaymentRetryProperties} к этому моменту уже заполнен из {@code application.yml}.</p>
+ * <ul>
+ *     <li>{@link PaymentRetryProperties} к этому моменту уже заполнен из {@code application.yml}.</li>
+ * </ul>
  */
 @Component
 @ConditionalOnProperty(name = "lifecycle.practice.value", havingValue = "properties")

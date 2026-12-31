@@ -8,17 +8,18 @@ import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 
 /**
- * Событие JFR на одном callback жизненного цикла bean.
+ * Класс, который хранит одно событие callback жизненного цикла bean в конкретный момент времени.
+ * Событие инициирует пользовательский класс {@link BeanSteps}. Этот объект потом читает Java Flight Recorder.
  *
  * <ul>
- *     <li>{@code constructor} — конструктор, Spring ещё не вызвал {@code Aware} и {@code @PostConstruct};</li>
- *     <li>{@code populateBean} — заполнение полей и setter-методов, шаг {@code InstantiationAwareBeanPostProcessor};</li>
- *     <li>{@code setBeanName} — {@code BeanNameAware};</li>
- *     <li>{@code postProcessBeforeInitialization} — {@code BeanPostProcessor} до инициализации;</li>
- *     <li>{@code postConstruct} — {@code @PostConstruct};</li>
- *     <li>{@code afterPropertiesSet} — {@code InitializingBean};</li>
- *     <li>{@code postProcessAfterInitialization} — {@code BeanPostProcessor} после инициализации, здесь появляется транзакционный proxy;</li>
- *     <li>{@code preDestroy} — {@code @PreDestroy} / {@code DisposableBean}.</li>
+ *     <li>значение {@code constructor} в поле {@code step} — конструктор, методы {@code Aware} и {@code @PostConstruct} ещё не вызывались;</li>
+ *     <li>значение {@code populateBean} — заполнение полей после конструктора;</li>
+ *     <li>значение {@code setBeanName} — метод {@code BeanNameAware.setBeanName()};</li>
+ *     <li>значение {@code postProcessBeforeInitialization} — метод {@code BeanPostProcessor.postProcessBeforeInitialization()};</li>
+ *     <li>значение {@code postConstruct} — метод с {@code @PostConstruct};</li>
+ *     <li>значение {@code afterPropertiesSet} — метод {@code InitializingBean.afterPropertiesSet()};</li>
+ *     <li>значение {@code postProcessAfterInitialization} — метод {@code BeanPostProcessor.postProcessAfterInitialization()}, здесь появляется транзакционный proxy;</li>
+ *     <li>значение {@code preDestroy} — метод с {@code @PreDestroy} или метод {@code DisposableBean.destroy()}.</li>
  * </ul>
  */
 @Name("com.example.lifecycle.jfr.BeanStep")

@@ -5,8 +5,10 @@ import org.springframework.stereotype.Repository;
 /**
  * {@code @Repository} из конспекта шага 9.
  *
- * <p>{@code PersistenceExceptionTranslationPostProcessor} оборачивает этот bean
- * через {@code PersistenceExceptionTranslationAdvisor}.</p>
+ * <ul>
+ *     <li>{@code PersistenceExceptionTranslationPostProcessor} оборачивает этот bean
+ *     через {@code PersistenceExceptionTranslationAdvisor}.</li>
+ * </ul>
  */
 @Repository
 public class CustomerDao {

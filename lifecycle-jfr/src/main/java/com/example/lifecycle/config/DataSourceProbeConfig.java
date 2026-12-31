@@ -16,7 +16,7 @@ import jakarta.annotation.PostConstruct;
  *     <li>класс сам {@code DataSource} не создаёт;</li>
  *     <li>конструктор получает бин {@code dataSource} типа {@code HikariDataSource}
  *     из {@code DataSourceAutoConfiguration};</li>
- *     <li>{@code @PostConstruct} открывает соединение и читает продукт СУБД — к этому моменту Flyway уже накатил схему.</li>
+ *     <li>метод с {@code @PostConstruct} открывает соединение и читает продукт СУБД — к этому моменту Flyway уже накатил схему.</li>
  * </ul>
  */
 @Configuration

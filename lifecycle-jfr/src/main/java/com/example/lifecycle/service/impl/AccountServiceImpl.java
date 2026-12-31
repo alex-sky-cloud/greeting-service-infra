@@ -27,19 +27,21 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
  *
  * <ol>
  *     <li>конструктор — Spring передаёт {@link AccountRepository}, то есть proxy {@code JdbcAccountRepository};</li>
- *     <li>{@code populateBean} — заполнение свойств, его пишет {@code LifecycleTraceProcessor};</li>
- *     <li>{@code setBeanName} — {@code BeanNameAware};</li>
- *     <li>{@code setApplicationStartup} — его вызывает {@code ApplicationContextAwareProcessor} в фазе before;</li>
- *     <li>{@code postProcessBeforeInitialization} собственного BPP;</li>
- *     <li>{@code @PostConstruct} — проверка, что Flyway уже заполнил таблицу;</li>
- *     <li>{@code afterPropertiesSet} — {@code InitializingBean};</li>
- *     <li>{@code postProcessAfterInitialization} — транзакционный proxy {@code AccountServiceImpl$$SpringCGLIB$$0};</li>
- *     <li>запрос {@code findById} — {@code @Transactional} и JDBC;</li>
- *     <li>{@code @PreDestroy} и {@code destroy} — остановка контекста.</li>
+ *     <li>метод {@code populateBean()} — заполнение свойств, событие ставит пользовательский класс {@code LifecycleTraceProcessor};</li>
+ *     <li>метод {@code BeanNameAware.setBeanName()};</li>
+ *     <li>метод {@code ApplicationStartupAware.setApplicationStartup()} — его вызывает {@code ApplicationContextAwareProcessor} в фазе before;</li>
+ *     <li>метод {@code postProcessBeforeInitialization()} собственного BPP;</li>
+ *     <li>метод с {@code @PostConstruct} — проверка, что Flyway уже заполнил таблицу;</li>
+ *     <li>метод {@code InitializingBean.afterPropertiesSet()};</li>
+ *     <li>метод {@code postProcessAfterInitialization()} — транзакционный proxy {@code AccountServiceImpl$$SpringCGLIB$$0};</li>
+ *     <li>метод {@code findById()} — {@code @Transactional} и JDBC;</li>
+ *     <li>метод с {@code @PreDestroy} и метод {@code DisposableBean.destroy()} — остановка контекста.</li>
  * </ol>
  *
- * <p>Интерфейсы {@code BeanNameAware}, {@code InitializingBean}, {@code DisposableBean} в рабочем коде обычно не
- * реализуют: здесь они нужны, чтобы увидеть каждый шаг жизненного цикла в журнале.</p>
+ * <ul>
+ *     <li>интерфейсы {@code BeanNameAware}, {@code InitializingBean}, {@code DisposableBean} в рабочем коде обычно не
+ *     реализуют: здесь они нужны, чтобы увидеть каждый шаг жизненного цикла в журнале.</li>
+ * </ul>
  */
 @Service
 public class AccountServiceImpl
@@ -57,7 +59,7 @@ public class AccountServiceImpl
      * Создаёт сервис. Зависимость уже передана, callbacks жизненного цикла ещё не вызывались.
      *
      * @param accounts            репозиторий счетов
-     * @param practiceProperties  {@code constructor} в {@code constructor-load} — вызвать {@code findById}
+     * @param practiceProperties  {@code constructor} в {@code constructor-load} — вызвать метод {@code findById()}
      *                            из конструктора; любое другое значение оставляет конструктор без запроса к базе
      */
     public AccountServiceImpl(
@@ -95,7 +97,7 @@ public class AccountServiceImpl
     }
 
     /**
-     * Принимает {@code ApplicationStartup}, чтобы шаг {@code @PostConstruct} попал в запись JFR Spring.
+     * Принимает объект {@code ApplicationStartup}, чтобы метод с {@code @PostConstruct} открыл свой шаг запуска.
      *
      * @param applicationStartup трекер запуска контекста
      */
@@ -128,7 +130,7 @@ public class AccountServiceImpl
     }
 
     /**
-     * Второй callback инициализации после {@code @PostConstruct}.
+     * Второй callback инициализации: метод {@code afterPropertiesSet()} после метода с {@code @PostConstruct}.
      */
     @Override
     public void afterPropertiesSet() {
@@ -140,7 +142,7 @@ public class AccountServiceImpl
      *
      * <ul>
      *     <li>метод вызывается через proxy, поэтому транзакцию уже открыл {@code TransactionInterceptor};</li>
-     *     <li>{@link TransactionJfrSynchronization} пишет фазы {@code commit} в JFR;</li>
+     *     <li>пользовательский класс {@link TransactionJfrSynchronization} создаёт объекты {@code TransactionStepEvent} на фазах {@code commit};</li>
      *     <li>нет строки — HTTP 404.</li>
      * </ul>
      *
@@ -175,7 +177,7 @@ public class AccountServiceImpl
     }
 
     /**
-     * {@code DisposableBean.destroy} сразу после {@code @PreDestroy}.
+     * Метод {@code DisposableBean.destroy()} сразу после метода с {@code @PreDestroy}.
      */
     @Override
     public void destroy() {

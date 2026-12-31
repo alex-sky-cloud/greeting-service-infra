@@ -3,16 +3,17 @@ package com.example.lifecycle.demo;
 /**
  * Отчёт, который нужно напечатать после старта контекста.
  *
- * <p>Интерфейс один, реализаций несколько. Контейнер собирает все bean этого типа
- * в {@code List<StartupReport>} и передаёт список в {@link ConcurrentAccountRequests}.
- * Какая реализация за какой ключ отвечает, говорит {@link #getKey()}, а не имя bean.</p>
- *
- * <p>Чтобы добавить новый тип отчёта, этот интерфейс не меняйте.</p>
+ * <ul>
+ *     <li>интерфейс один, реализаций несколько;</li>
+ *     <li>контейнер собирает все bean этого типа в {@code List<StartupReport>} и передаёт список в {@link ConcurrentAccountRequests};</li>
+ *     <li>какая реализация за какой ключ отвечает, говорит метод {@link #getKey()}, а не имя bean;</li>
+ *     <li>чтобы добавить новый тип отчёта, этот интерфейс не меняйте.</li>
+ * </ul>
  *
  * <ol>
  *     <li>добавьте константу в {@link StartupReportKey};</li>
  *     <li>добавьте ту же константу в {@code lifecycle.startup.reports} в {@code application.yml};</li>
- *     <li>создайте новый класс с этим интерфейсом и верните новую константу из {@code getKey()}.</li>
+ *     <li>создайте новый класс с этим интерфейсом и верните новую константу из метода {@code getKey()}.</li>
  * </ol>
  */
 public interface StartupReport {
@@ -20,7 +21,9 @@ public interface StartupReport {
     /**
      * Ключ этого отчёта.
      *
-     * <p>Новый тип — новая константа {@link StartupReportKey} и новый класс, не правка существующих реализаций.</p>
+     * <ul>
+     *     <li>новый тип — новая константа {@link StartupReportKey} и новый класс, не правка существующих реализаций.</li>
+     * </ul>
      *
      * @return константа enum, та же, что в {@code application.yml}
      */

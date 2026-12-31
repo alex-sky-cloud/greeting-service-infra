@@ -11,11 +11,12 @@ import java.util.Map;
 /**
  * Реестр способов оплаты.
  *
- * <p>На шаге 7 {@code @PostConstruct} раскладывает внедрённый список по типу оплаты.
- * Без стратегии для {@link PaymentType#CARD} приложение не стартует.</p>
- *
- * <p>Чтобы добавить новый тип оплаты, этот класс не меняйте: константа в {@link PaymentType}
- * и новый класс-{@link PaymentStrategy}.</p>
+ * <ul>
+ *     <li>на шаге 7 метод с {@code @PostConstruct} раскладывает внедрённый список по типу оплаты;</li>
+ *     <li>без стратегии для {@link PaymentType#CARD} приложение не стартует;</li>
+ *     <li>чтобы добавить новый тип оплаты, этот класс не меняйте: константа в {@link PaymentType}
+ *     и новый класс-{@link PaymentStrategy}.</li>
+ * </ul>
  */
 @Component
 public class PaymentStrategyRegistry {
@@ -29,10 +30,12 @@ public class PaymentStrategyRegistry {
     /**
      * Принимает все реализации способа оплаты.
      *
-     * <p>Параметр {@code strategies} — место, где контейнер собирает реализации.</p>
-     *
-     * <p>Тип элемента списка — {@link PaymentStrategy}. Контейнер ищет все bean этого типа
-     * и передаёт их списком. Класс список не заполняет и {@code @Order} не использует.</p>
+     * <ul>
+     *     <li>параметр {@code strategies} — место, где контейнер собирает реализации;</li>
+     *     <li>тип элемента списка — {@link PaymentStrategy};</li>
+     *     <li>контейнер ищет все bean этого типа и передаёт их списком;</li>
+     *     <li>класс список не заполняет и {@code @Order} не использует.</li>
+     * </ul>
      *
      * @param strategies все bean, которые реализуют {@link PaymentStrategy}
      */

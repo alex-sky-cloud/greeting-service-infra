@@ -19,14 +19,17 @@ public interface AccountRepository {
     /**
      * Ищет счёт по номеру.
      *
-     * <p>Запрос в консоли PostgreSQL для счёта {@code 1}:</p>
+     * <ul>
+     *     <li>запрос в консоли PostgreSQL для счёта {@code 1}:</li>
+     * </ul>
      * <pre>{@code
      * select id, owner_name, balance
      * from lifecycle_jfr.accounts
      * where id = 1;
      * }</pre>
-     *
-     * <p>Запрос возвращает одну строку счёта или ни одной, если счёта с таким номером нет.</p>
+     * <ul>
+     *     <li>запрос возвращает одну строку счёта или ни одной, если счёта с таким номером нет.</li>
+     * </ul>
      *
      * @param id номер счёта, например {@code 1}
      * @return счёт или {@code Optional.empty()}

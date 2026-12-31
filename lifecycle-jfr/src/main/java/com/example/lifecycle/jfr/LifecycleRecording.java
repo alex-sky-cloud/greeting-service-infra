@@ -47,15 +47,15 @@ public final class LifecycleRecording {
         recording.setDestination(destination);
         recording.setDumpOnExit(true);
 
-        // FlightRecorderStartupEvent пишет только шаги ApplicationStartup самого Spring.
-        // Прикладные callback bean туда не входят.
-        // enable включает этот тип события по полному имени класса, не по пакету yaml.
-        // withStackTrace кладёт стек вызовов, чтобы видеть метод, который начал шаг.
+
+        // Метод Recording.enable() включает запись объектов класса FlightRecorderStartupEvent.
+        // Без этого вызова такие объекты в файл не попадут.
+        // Метод withStackTrace() включает трассировку стека для этого события.
+        // Трассировка стека — список методов, которые выполнялись, когда объект события создали.
         recording.enable("org.springframework.core.metrics.jfr.FlightRecorderStartupEvent")
                 .withStackTrace();
 
-        // Конструктор, populateBean, @PostConstruct и границы transaction Spring в FlightRecorderStartupEvent не пишет.
-        // enable включает наши события BeanStep и TransactionStep, чтобы эти callback попали в файл.
+        // Метод enable() включает типы пользовательских классов BeanStepEvent и TransactionStepEvent, чтобы callbacks методы из этих классов попали в файл JFR.
         recording.enable("com.example.lifecycle.jfr.BeanStep").withStackTrace();
         recording.enable("com.example.lifecycle.jfr.TransactionStep").withStackTrace();
 
@@ -63,17 +63,22 @@ public final class LifecycleRecording {
         // enable включает jdk.VirtualThreadStart, чтобы старт этих потоков был виден в JFR.
         recording.enable("jdk.VirtualThreadStart");
 
-        // Pinning приклеивает виртуальный поток к carrier и его нужно видеть в разборе.
-        // enable включает jdk.VirtualThreadPinned.
-        // withThreshold оставляет только pinning дольше 1 мс.
-        // withStackTrace показывает вызов, на котором поток прикрепился к carrier.
+        // Клиенты ConcurrentAccountRequests работают в виртуальных потоках user-N.
+        // Если такой поток ждёт и не может отцепиться от carrier, JVM создаёт событие pinning.
+        // Метод Recording.enable() включает запись объектов jdk.VirtualThreadPinned.
+        // Без этого вызова такие объекты в файл не попадут.
+        // Метод withThreshold() задаёт порог: в файл попадёт только pinning дольше 1 мс.
+        // Метод withStackTrace() включает трассировку стека для этого события.
+        // Трассировка стека — список методов, которые выполнялись, когда объект события создали.
         recording.enable("jdk.VirtualThreadPinned")
                 .withThreshold(Duration.ofMillis(1))
                 .withStackTrace();
 
-        // JDBC ждёт ответ PostgreSQL на TCP-сокете.
-        // enable включает jdk.SocketRead.
-        // withThreshold оставляет чтения дольше 1 мс.
+        // Клиенты ConcurrentAccountRequests читают счёт через JDBC и платежи через JPA.
+        // Поток ждёт ответ PostgreSQL на TCP-сокете. В этот момент JVM создаёт событие SocketRead.
+        // Метод Recording.enable() включает запись объектов jdk.SocketRead.
+        // Без этого вызова такие объекты в файл не попадут.
+        // Метод withThreshold() задаёт порог: в файл попадёт только чтение дольше 1 мс.
         recording.enable("jdk.SocketRead")
                 .withThreshold(Duration.ofMillis(1));
 

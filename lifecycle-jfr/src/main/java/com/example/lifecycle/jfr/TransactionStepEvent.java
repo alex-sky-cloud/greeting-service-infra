@@ -8,13 +8,14 @@ import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 
 /**
- * Событие JFR на границе транзакции JDBC.
+ * Класс, который хранит одно событие границы транзакции в конкретный момент времени.
+ * Событие инициирует пользовательский класс {@link TransactionSteps}. Этот объект потом читает Java Flight Recorder.
  *
  * <ul>
- *     <li>{@code methodEnter} — вход в {@code @Transactional}-метод, транзакция уже открыта;</li>
- *     <li>{@code beforeCommit} — перед {@code commit} соединения;</li>
- *     <li>{@code afterCommit} — после успешного {@code commit};</li>
- *     <li>{@code afterCompletion} — транзакция закрыта, в {@code detail} статус {@code committed} или {@code rolledBack}.</li>
+ *     <li>значение {@code methodEnter} в поле {@code phase} — вход в метод с {@code @Transactional}, транзакция уже открыта;</li>
+ *     <li>значение {@code beforeCommit} — перед {@code commit} соединения;</li>
+ *     <li>значение {@code afterCommit} — после успешного {@code commit};</li>
+ *     <li>значение {@code afterCompletion} — транзакция закрыта, в поле {@code detail} статус {@code committed} или {@code rolledBack}.</li>
  * </ul>
  */
 @Name("com.example.lifecycle.jfr.TransactionStep")

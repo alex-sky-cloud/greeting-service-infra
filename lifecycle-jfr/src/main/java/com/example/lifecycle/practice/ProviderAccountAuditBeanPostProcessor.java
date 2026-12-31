@@ -15,11 +15,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * Правильный {@code BeanPostProcessor} шага 3.
  *
- * <p>Интерфейс {@code Ordered} тот же, но в конструктор передаётся {@link ObjectProvider}.
- * Сам {@link AccountService} на шаге 3 не создаётся и позже получает транзакционный proxy.</p>
- *
- * <p>Во время создания bean обработчик только запоминает имена. Транзакционный сервис вызывается
- * один раз, когда созданы все singleton: так сервис не запрашивается, пока он сам ещё создаётся.</p>
+ * <ul>
+ *     <li>интерфейс {@code Ordered} тот же, но в конструктор передаётся {@link ObjectProvider};</li>
+ *     <li>сам {@link AccountService} на шаге 3 не создаётся и позже получает транзакционный proxy;</li>
+ *     <li>во время создания bean обработчик только запоминает имена;</li>
+ *     <li>транзакционный сервис вызывается один раз, когда созданы все singleton:
+ *     так сервис не запрашивается, пока он сам ещё создаётся.</li>
+ * </ul>
  */
 @Component
 @ConditionalOnProperty(name = "lifecycle.practice.bpp", havingValue = "provider")

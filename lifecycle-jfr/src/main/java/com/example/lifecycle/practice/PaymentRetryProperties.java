@@ -6,9 +6,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * Число повторных попыток платежа из {@code application.yml}.
  *
- * <p>Значения из {@code Environment} записывает {@code ConfigurationPropertiesBindingPostProcessor}
- * на шаге 7, в {@code postProcessBeforeInitialization}. Значение по умолчанию 3, чтобы приложение
- * стартовало без параметра в файле.</p>
+ * <ul>
+ *     <li>значения из {@code Environment} записывает {@code ConfigurationPropertiesBindingPostProcessor}
+ *     на шаге 7, в методе {@code postProcessBeforeInitialization()};</li>
+ *     <li>значение по умолчанию 3, чтобы приложение стартовало без параметра в файле.</li>
+ * </ul>
  */
 @ConfigurationProperties("payment.retry")
 public class PaymentRetryProperties {

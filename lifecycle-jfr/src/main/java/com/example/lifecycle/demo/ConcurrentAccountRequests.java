@@ -26,24 +26,19 @@ import java.util.concurrent.ThreadFactory;
 /**
  * После старта контекста несколько клиентов одновременно читают свой счёт и его платежи.
  *
- * <p>Прочитайте теорию в конспекте «Жизненный цикл bean в Spring + только Spring», шаги 1–11.
- * Затем выполните практическое задание в этом классе: запустите приложение и читайте консоль.
- * Этот класс печатает отчёты и JFR по всем шагам, затем запросы клиентов на шаге 10.</p>
- *
  * <ul>
- *     <li>каждый клиент — виртуальный поток из {@code Executors.newThreadPerTaskExecutor};</li>
- *     <li>имена потоков {@code user-1}, {@code user-2}, {@code user-3} — их видно в JFR как {@code jdk.VirtualThreadStart};</li>
+ *     <li>прочитайте теорию в конспекте «Жизненный цикл bean в Spring + только Spring», шаги 1–11;</li>
+ *     <li>затем выполните практическое задание в этом классе: запустите приложение и читайте консоль;</li>
+ *     <li>этот класс печатает отчёты и JFR по всем шагам, затем запросы клиентов на шаге 10;</li>
+ *     <li>каждый клиент — виртуальный поток из метода {@code Executors.newThreadPerTaskExecutor()};</li>
+ *     <li>имена потоков {@code user-1}, {@code user-2}, {@code user-3} — их видно в JFR как событие {@code jdk.VirtualThreadStart};</li>
  *     <li>клиент вызывает {@code GET /accounts/{id}} (путь {@code JdbcTemplate}) и {@code GET /accounts/{id}/payments}
  *     (путь Spring Data JPA);</li>
- *     <li>после ответов запись JFR выгружается и печатается порядок шагов жизненного цикла.</li>
+ *     <li>после ответов метод {@code Recording.dump()} выгружает запись, пользовательский класс {@code PrintLifecycleRecording} печатает порядок шагов;</li>
+ *     <li>это единственный {@code ApplicationRunner} после старта;</li>
+ *     <li>отчёты класс не перечисляет сам: контейнер передаёт все {@link StartupReport}, порядок ключей приходит из {@link StartupProperties}, то есть из {@code application.yml};</li>
+ *     <li>чтобы добавить новый тип отчёта, этот класс не меняйте: константа в {@link StartupReportKey}, строка в yaml и новый класс-{@link StartupReport}.</li>
  * </ul>
- *
- * <p>Это единственный {@code ApplicationRunner} после старта. Отчёты он не перечисляет сам.
- * Контейнер передаёт все {@link StartupReport}. Порядок ключей приходит из {@link StartupProperties},
- * то есть из {@code application.yml}.</p>
- *
- * <p>Чтобы добавить новый тип отчёта, этот класс не меняйте: константа в {@link StartupReportKey},
- * строка в yaml и новый класс-{@link StartupReport}.</p>
  */
 @Component
 public class ConcurrentAccountRequests implements ApplicationRunner {
@@ -61,14 +56,14 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
     /**
      * Принимает веб-контекст, настройки демонстрации, запись JFR, список отчётов и порядок ключей.
      *
-     * <p>Параметр {@code startupReports} — место, где контейнер собирает реализации.
-     * Тип элемента списка — {@link StartupReport}. Контейнер ищет все bean этого типа
-     * и передаёт их списком. Класс список не заполняет.</p>
-     *
-     * <p>Порядок печати берётся из {@code startupProperties.getReports()}.
-     * Это список {@link StartupReportKey} из yaml, не имена bean и не {@code @Order}.</p>
-     *
-     * <p>Порт Tomcat класс не читает через {@code @Value}. Его отдаёт уже запущенный веб-сервер.</p>
+     * <ul>
+     *     <li>параметр {@code startupReports} — место, где контейнер собирает реализации;</li>
+     *     <li>тип элемента списка — {@link StartupReport}: контейнер ищет все bean этого типа и передаёт их списком;</li>
+     *     <li>класс список не заполняет;</li>
+     *     <li>порядок печати берётся из метода {@code StartupProperties.getReports()};</li>
+     *     <li>это список {@link StartupReportKey} из yaml, не имена bean и не {@code @Order};</li>
+     *     <li>порт Tomcat класс не читает через {@code @Value}: его отдаёт уже запущенный веб-сервер.</li>
+     * </ul>
      *
      * @param webServerContext   контекст с Tomcat, если веб-сервер запущен
      * @param demoProperties     число клиентов и повтор HTTP из yaml
@@ -179,8 +174,10 @@ public class ConcurrentAccountRequests implements ApplicationRunner {
     /**
      * Сначала показывает собранные реализации, затем печатает отчёты в порядке yaml.
      *
-     * <p>Чтобы добавить новый тип, этот метод не меняйте: константа в {@link StartupReportKey},
-     * строка в yaml и новый класс-{@link StartupReport}.</p>
+     * <ul>
+     *     <li>чтобы добавить новый тип, этот метод не меняйте: константа в {@link StartupReportKey},
+     *     строка в yaml и новый класс-{@link StartupReport}.</li>
+     * </ul>
      */
     private void printStartupReports() {
 

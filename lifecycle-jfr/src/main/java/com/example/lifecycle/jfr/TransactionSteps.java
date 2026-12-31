@@ -1,11 +1,11 @@
 package com.example.lifecycle.jfr;
 
 /**
- * Пишет событие {@link TransactionStepEvent} и строку в консоль.
+ * Создаёт объект {@link TransactionStepEvent} и печатает строку в консоль.
  *
  * <ul>
- *     <li>вызов только из сервисов {@code service.impl} и {@link TransactionJfrSynchronization};</li>
- *     <li>так в записи видны вход в {@code @Transactional} и {@code commit}, без чужих транзакций Flyway.</li>
+ *     <li>метод {@link #commit()} вызывают сервисы из пакета {@code service.impl} и пользовательский класс {@link TransactionJfrSynchronization};</li>
+ *     <li>в записи видны вход в метод с {@code @Transactional} и {@code commit}, без чужих транзакций Flyway.</li>
  * </ul>
  */
 public final class TransactionSteps {
@@ -17,9 +17,9 @@ public final class TransactionSteps {
      * Фиксирует фазу транзакции.
      *
      * <ul>
-     *     <li>{@code phase} — {@code methodEnter}, {@code beforeCommit}, {@code afterCommit}, {@code afterCompletion};</li>
-     *     <li>{@code methodName} — какой метод сервиса открыл транзакцию;</li>
-     *     <li>{@code detail} — статус или пустая строка.</li>
+     *     <li>параметр {@code phase} — {@code methodEnter}, {@code beforeCommit}, {@code afterCommit}, {@code afterCompletion};</li>
+     *     <li>параметр {@code methodName} — какой метод сервиса открыл транзакцию;</li>
+     *     <li>параметр {@code detail} — статус или пустая строка.</li>
      * </ul>
      *
      * @param phase      фаза

@@ -10,8 +10,10 @@ import java.time.Duration;
 /**
  * Адрес и таймаут платёжного шлюза из конспекта шага 7.
  *
- * <p>{@code ConfigurationPropertiesBindingPostProcessor} заполняет поля на шаге 7
- * и проверяет {@code @NotBlank}. Если {@code url} пустой, приложение не стартует.</p>
+ * <ul>
+ *     <li>{@code ConfigurationPropertiesBindingPostProcessor} заполняет поля на шаге 7 и проверяет {@code @NotBlank};</li>
+ *     <li>если поле {@code url} пустое, приложение не стартует.</li>
+ * </ul>
  */
 @ConfigurationProperties("payment.gateway")
 @Validated

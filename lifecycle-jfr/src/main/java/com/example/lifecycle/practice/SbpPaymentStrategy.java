@@ -5,9 +5,11 @@ import org.springframework.stereotype.Component;
 /**
  * Оплата через СБП.
  *
- * <p>Этот класс отвечает за {@link PaymentType#SBP}.
- * Чтобы добавить другой тип оплаты, этот класс не меняйте: новая константа в {@link PaymentType}
- * и новый класс-{@link PaymentStrategy}.</p>
+ * <ul>
+ *     <li>этот класс отвечает за {@link PaymentType#SBP};</li>
+ *     <li>чтобы добавить другой тип оплаты, этот класс не меняйте: новая константа в {@link PaymentType}
+ *     и новый класс-{@link PaymentStrategy}.</li>
+ * </ul>
  */
 @Component
 public class SbpPaymentStrategy implements PaymentStrategy {

@@ -17,8 +17,8 @@ import java.util.Optional;
  *     <li>SQL и сборку {@link Account} из {@code ResultSet} пишет разработчик;</li>
  *     <li>{@code JdbcTemplate} берёт соединение из Hikari {@code DataSource}, а внутри транзакции сервиса — соединение
  *     этой транзакции;</li>
- *     <li>{@code @Repository} включает {@code PersistenceExceptionTranslationPostProcessor}: в фазе
- *     {@code postProcessAfterInitialization} он оборачивает этот класс в proxy;</li>
+     *     <li>{@code @Repository} включает {@code PersistenceExceptionTranslationPostProcessor}: в методе
+     *     {@code postProcessAfterInitialization()} он оборачивает этот класс в proxy;</li>
  *     <li>сам репозиторий транзакцию не открывает: её открывает proxy сервиса.</li>
  * </ul>
  */
@@ -35,7 +35,7 @@ public class JdbcAccountRepository implements AccountRepository {
     private final JdbcTemplate jdbc;
 
     /**
-     * Сохраняет {@code JdbcTemplate} и пишет шаг конструктора в JFR.
+     * Сохраняет {@code JdbcTemplate} и создаёт объект {@code BeanStepEvent} для конструктора.
      *
      * @param jdbc bean {@code jdbcTemplate} из {@code JdbcTemplateAutoConfiguration}
      */
@@ -47,16 +47,20 @@ public class JdbcAccountRepository implements AccountRepository {
     /**
      * Ищет счёт по номеру.
      *
-     * <p>Запрос в консоли PostgreSQL для счёта {@code 1}. Схему {@code lifecycle_jfr} приложение задаёт параметром
-     * {@code currentSchema} в URL, поэтому в коде таблица записана без схемы:</p>
+     * <ul>
+     *     <li>запрос в консоли PostgreSQL для счёта {@code 1};</li>
+     *     <li>схему {@code lifecycle_jfr} приложение задаёт параметром {@code currentSchema} в URL,
+     *     поэтому в коде таблица записана без схемы:</li>
+     * </ul>
      * <pre>{@code
      * select id, owner_name, balance
      * from lifecycle_jfr.accounts
      * where id = 1;
      * }</pre>
-     *
-     * <p>Запрос возвращает одну строку счёта по первичному ключу. Пустой результат превращается в
-     * {@code Optional.empty()}, и сервис отвечает HTTP 404.</p>
+     * <ul>
+     *     <li>запрос возвращает одну строку счёта по первичному ключу;</li>
+     *     <li>пустой результат превращается в {@code Optional.empty()}, и сервис отвечает HTTP 404.</li>
+     * </ul>
      *
      * @param id номер счёта
      * @return счёт или пусто

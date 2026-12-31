@@ -8,8 +8,10 @@ import java.util.List;
 /**
  * Справочник валют из конспекта шага 7.
  *
- * <p>Жизненный цикл этого bean контейнер завершает до {@link CurrencyDirectory},
- * поэтому к {@code @PostConstruct} справочника здесь уже есть proxy.</p>
+ * <ul>
+ *     <li>жизненный цикл этого bean контейнер завершает до {@link CurrencyDirectory};</li>
+ *     <li>к методу с {@code @PostConstruct} справочника здесь уже есть proxy.</li>
+ * </ul>
  */
 @Repository
 public class CurrencyRepository {
