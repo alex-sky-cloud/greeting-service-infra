@@ -83,6 +83,8 @@
 
 На запросе три виртуальных потока одновременно вызывают `GET /accounts/{id}` и `GET /accounts/{id}/payments`. Каждый запрос проходит через `@Transactional`, читает PostgreSQL и завершается `commit`.
 
+![Рис. 1. Связь запуска Spring Boot, записи JFR, БД PostgreSQL и виртуальных потоков](images/01-project-overview.png)
+
 ---
 
 ## 2. Что JFR записывает сам и чего не записывает
@@ -161,6 +163,8 @@ System.out.println("STARTUP  " + name + (tags.isEmpty() ? "" : "  " + tags));
 
 В JFR эти шаги записаны как события `org.springframework.core.metrics.jfr.FlightRecorderStartupEvent` в категории **Spring Application**. Что лежит внутри объекта и что делает метод `withStackTrace()` — в пункте 2.2.
 
+![Рис. 2.1. Как ApplicationStartup и FlightRecorderApplicationStartup записывают шаги контейнера в JFR](images/02-1-application-startup-steps.png)
+
 ### 2.2. Что лежит в объекте `FlightRecorderStartupEvent`
 
 **FlightRecorderStartupEvent** — класс, который хранит одно событие запуска в конкретный момент. Объект создаёт `FlightRecorderApplicationStartup`. Потом его читает Java Flight Recorder.
@@ -219,6 +223,8 @@ tags     = beanName=accountServiceImpl,beanType=...
 
 Когда шаг заканчивается, вызывается метод `end()`, в `tags` дописывают пары ключ=значение, затем метод `commit()`. Готовый объект вместе со стеком читает Java Flight Recorder и кладёт его в файл `.jfr`.
 
+![Рис. 2.2. Структура объекта FlightRecorderStartupEvent и передача тегов в запись JFR](images/02-2-flight-recorder-startup-event.png)
+
 ### 2.3. Какие шаги `ApplicationStartup` не показывает
 
 `ApplicationStartup` записывает фазы контейнера: `refresh`, разбор конфигурационных классов и `instantiate`.
@@ -271,6 +277,8 @@ STARTUP  demo.account-service.post-construct  beanName=accountServiceImpl
 
 Тот же вызов `start` можно поставить в `afterPropertiesSet` или в `BeanPostProcessor`. Тогда эти шаги тоже появятся как `STARTUP`. Остальные **callbacks** в этом проекте записаны событиями `BeanStep` и `TransactionStep`. Таблица типов — раздел 2.4. Что такое **callback** и как его включает метод `enable()` — пункт 2.5.
 
+![Рис. 2.3. Что фиксирует и чего не фиксирует ApplicationStartup в жизненном цикле bean](images/02-3-missing-startup-steps.png)
+
 ### 2.4. Как проект дополняет запись
 
 Проект добавляет собственные события JFR и включает только нужные типы событий:
@@ -295,6 +303,8 @@ STARTUP  demo.account-service.post-construct  beanName=accountServiceImpl
 **Перевод:**
 
 > Какую конфигурацию использовать, задают параметром командной строки `settings` при старте записи.
+
+![Рис. 2.4. Источники событий в файле lifecycle.jfr](images/02-4-custom-jfr-events.png)
 
 ### 2.5. Callback и событие `BeanStep`
 
@@ -342,6 +352,8 @@ BEAN  postConstruct  accountServiceImpl  AccountServiceImpl
 
 Как выглядит строка в `enable()` и какие методы из вашего класса из-за этого попадают в файл — пункт 2.7. Как увидеть **pinning** тех же виртуальных потоков — пункт 2.6.
 
+![Рис. 2.5. Связь callbacks BeanPostProcessor и LifecycleTraceProcessor с событием BeanStep](images/02-5-callback-and-bean-step.png)
+
 ### 2.6. Pinning виртуального потока
 
 Клиенты `ConcurrentAccountRequests` работают в виртуальных потоках `user-N`. Обычно виртуальный поток, когда ждёт сеть, отцепляется от **carrier**. Тогда **carrier** может взять другой виртуальный поток.
@@ -373,6 +385,8 @@ jfr print --events jdk.VirtualThreadPinned lifecycle-jfr/build/lifecycle.jfr
 ```
 
 Полный класс записи: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/LifecycleRecording.java`.
+
+![Рис. 2.6. Поведение виртуального потока при обычном ожидании и при pinning на carrier-потоке](images/02-6-virtual-thread-pinning.png)
 
 ### 2.7. Полное имя своего события в `enable()`
 
@@ -412,6 +426,8 @@ recording.enable("com.example.lifecycle.jfr.TransactionStep")
 
 Как положить в тот же файл чтение и запись TCP-сокета — пункты 2.8 и 2.9.
 
+![Рис. 2.7. Связь аннотации @Name, метода Recording.enable() и утилиты jfr print](images/02-7-event-full-name-enable.png)
+
 ### 2.8. Событие `SocketRead`
 
 Если в файл `.jfr` нужно положить ожидание ответа на TCP-сокете, включают тип `jdk.SocketRead`. В этом проекте это уже сделано в пользовательском классе `LifecycleRecording`.
@@ -429,6 +445,8 @@ recording.enable("jdk.SocketRead")
 Это позволяет увидеть, сколько поток ждал ответ PostgreSQL. Клиенты `ConcurrentAccountRequests` читают счёт через JDBC и платежи через JPA. Тот же тип JVM создаёт, когда HTTP-клиент читает ответ Tomcat.
 
 Метод `withThreshold()` задаёт порог: в файл попадёт только чтение дольше 1 мс.
+
+![Рис. 2.8. Событие jdk.SocketRead при чтении ответа от PostgreSQL и HTTP-сервера](images/02-8-socket-read.png)
 
 ### 2.9. Событие `SocketWrite`
 
@@ -448,6 +466,8 @@ recording.enable("jdk.SocketWrite")
 
 Метод `withThreshold()` задаёт порог: в файл попадёт только запись дольше 1 мс.
 
+![Рис. 2.9. Событие jdk.SocketWrite при отправке SQL-запросов и HTTP-ответов](images/02-9-socket-write.png)
+
 ### 2.10. Событие `TLSHandshake`
 
 Если соединение к базе или к HTTP идёт по TLS, и в файл `.jfr` нужно положить рукопожатие, включают тип `jdk.TLSHandshake`.
@@ -463,11 +483,15 @@ recording.enable("jdk.TLSHandshake");
 
 Это позволяет увидеть, к какому узлу прошло рукопожатие и какой протокол выбрали. В этом проекте JDBC к PostgreSQL обычно без TLS, поэтому в пользовательском классе `LifecycleRecording` этот тип не включают.
 
+![Рис. 2.10. Событие jdk.TLSHandshake при установке защищённого TLS-соединения](images/02-10-tls-handshake.png)
+
 ### 2.11. Установка соединения
 
 Отдельного события JFR на `connect` в JDK 27 нет. Строку `jdk.SocketConnect` в `enable()` добавить нельзя: такого типа JVM не создаёт.
 
 Это позволяет увидеть только уже установленный канал: отправку через `jdk.SocketWrite` и ожидание ответа через `jdk.SocketRead`.
+
+![Рис. 2.11. TCP-подключение jdk.SocketConnect и отличие от переиспользования в connection pool](images/02-11-socket-connect.png)
 
 ---
 
@@ -488,6 +512,8 @@ recording.enable("jdk.TLSHandshake");
 | `build/lifecycle.jfr` | файл записи после старта |
 
 Порт 5436 выбран так, чтобы не пересекаться с `docker-greeting` (5432), `docker-reactive-study` (5434) и `docker-reactor-workshop` (5435).
+
+![Рис. 3.1. Структура каталогов проекта и их связи](images/03-1-project-directories.png)
 
 ### 3.2. Слои и пакеты
 
@@ -514,6 +540,8 @@ recording.enable("jdk.TLSHandshake");
 
 **Почему контроллер зависит от интерфейса.** `AccountController` получает `AccountService`, а не `AccountServiceImpl`. Spring подставляет туда **proxy** `AccountServiceImpl$$SpringCGLIB$$0`. Контроллеру не важно, какой это класс и есть ли у него **proxy**. В тесте контроллера вместо сервиса подставляют заглушку.
 
+![Рис. 3.2. Слои и пакеты приложения lifecycle-jfr](images/03-2-layers-packages.png)
+
 ### 3.3. Какие bean наблюдаем
 
 Цепочка зависимостей на старте:
@@ -530,6 +558,8 @@ recording.enable("jdk.TLSHandshake");
 10. `JpaTransactionManager` регистрируется как **bean** `transactionManager`. Он управляет транзакциями и JPA, и `JdbcTemplate`: оба работают через одно соединение транзакции.
 
 `DataSourceProbeConfig` сам пул соединений не создаёт. Его конструктор принимает готовый `DataSource`. Так видно, что `DataSource` пришёл из автоконфигурации, а не из собственного метода `@Bean`.
+
+![Рис. 3.3. Наблюдаемые bean проекта по слоям](images/03-3-observed-beans.png)
 
 ### 3.4. Два endpoint и три клиента
 
@@ -574,11 +604,15 @@ recording.enable("jdk.TLSHandshake");
 
 > Чтобы включить виртуальные потоки, задайте свойству `spring.threads.virtual.enabled` значение `true`.
 
+![Рис. 3.4. Маршрутизация запросов трёх клиентов через два HTTP endpoint](images/03-4-endpoints-and-clients.png)
+
 ---
 
 ## 4. `JdbcTemplate` и Spring Data: как Spring создаёт репозиторий
 
 Оба репозитория в проекте — интерфейсы в пакете `repository`. Разница в том, кто пишет реализацию и когда Spring превращает её в **bean**.
+
+![Рис. 4. Два способа создания репозитория в проекте: JdbcTemplate и Spring Data JPA](images/04-0-repositories-overview.png)
 
 ### 4.1. `JdbcAccountRepository`: класс пишет разработчик
 
@@ -605,6 +639,8 @@ SQL в журнале пишет `JdbcTemplate` на уровне `DEBUG`:
 ```text
 DEBUG o.s.jdbc.core.JdbcTemplate - Executing prepared SQL statement [select id, owner_name, balance from accounts where id = ?]
 ```
+
+![Рис. 4.1. Создание JdbcAccountRepository и цепочка зависимостей к PostgreSQL](images/04-1-jdbc-account-repository.png)
 
 ### 4.2. `PaymentRepository`: класс создаёт Spring Data
 
@@ -687,6 +723,8 @@ T --> F: тот же proxy\nс ещё одним advisor
 [lifecycle] postProcessAfterInitialization  bean=paymentRepository  type=$Proxy172  aopProxy=$Proxy172
 ```
 
+![Рис. 4.2. Создание JDK Dynamic Proxy для PaymentRepository через JpaRepositoryFactoryBean](images/04-2-payment-repository.png)
+
 ### 4.3. Сравнение
 
 | Вопрос | `JdbcAccountRepository` | `PaymentRepository` |
@@ -698,6 +736,8 @@ T --> F: тот же proxy\nс ещё одним advisor
 | Кто создал **proxy** | `PersistenceExceptionTranslationPostProcessor` в фазе after | сама фабрика; BPP только добавил **advisor** |
 | Транзакция | только у сервиса | у методов `CrudRepository` своя (`SimpleJpaRepository` с `@Transactional(readOnly = true)`); внутри сервиса она присоединяется к транзакции сервиса |
 | Когда выбирать | сложный SQL, отчёты, массовые операции, полный контроль над запросом | типовой CRUD и простые выборки по полям |
+
+![Рис. 4.3. Сравнение ручного JdbcAccountRepository и проксируемого PaymentRepository](images/04-3-repositories-comparison.png)
 
 ---
 
@@ -728,6 +768,8 @@ T --> F: тот же proxy\nс ещё одним advisor
 7. Только после этого конструктор `JdbcAccountRepository`.
 
 Поэтому метод с `@PostConstruct` у `AccountServiceImpl` уже находит в таблице строку с `id = 1`, а Hibernate находит таблицу `payments`.
+
+![Рис. 5. Автоконфигурация DataSource и связь HikariDataSource с потребителями](images/05-datasource-creation.png)
 
 ---
 
@@ -785,6 +827,8 @@ stop
 5. Контейнер по очереди вызывает `postProcessAfterInitialization` у всех BPP. На этом шаге BPP семейства **auto-proxy** оборачивают **bean** в **proxy**, если к нему подходит хотя бы один **advisor**.
 6. Контейнер сохраняет в кэше singleton и внедряет в другие **bean** объект, который вернул последний BPP. Для `AccountServiceImpl` это **proxy**.
 
+![Рис. 6. Фазы postProcessBeforeInitialization, init и postProcessAfterInitialization в жизненном цикле bean](images/06-0-bpp-before-after.png)
+
 ### 6.1. Через `BeanPostProcessor` проходит каждый bean
 
 Контейнер не выбирает, какие **bean** передавать в BPP. Он передаёт через весь список BPP каждый **bean**: прикладной (`accountServiceImpl`) и инфраструктурный (`dataSource`, `flyway`, `jdbcTemplate`, `entityManagerFactory`, `transactionManager`).
@@ -799,6 +843,8 @@ stop
 ```
 
 Для `jdbcAccountRepository` результат другой: в фазе after BPP подменяет объект на **proxy** (раздел 6.5).
+
+![Рис. 6.1. Прохождение каждого bean через общий список BeanPostProcessor](images/06-1-every-bean-through-bpp.png)
 
 ### 6.2. Порядок `BeanPostProcessor` в проекте
 
@@ -843,6 +889,8 @@ stop
 
 **Третий факт: какой auto-proxy creator стоит седьмым, зависит от classpath.** Пока в проекте не было Spring Data JPA, на месте 7 стоял `InfrastructureAdvisorAutoProxyCreator`. Зависимость `spring-data-jpa` приносит библиотеку `aspectjweaver`. Автоконфигурация AOP Spring Boot видит AspectJ на classpath и регистрирует `AnnotationAwareAspectJAutoProxyCreator`. Он учитывает и инфраструктурные **advisors** (`@Transactional`), и аспекты `@Aspect` приложения.
 
+![Рис. 6.2. Порядок выполнения BeanPostProcessor в проекте lifecycle-jfr](images/06-2-bpp-order.png)
+
 ### 6.3. `postProcessBeforeInitialization`
 
 **Когда вызывается.** Контейнер вызывает этот метод после внедрения зависимостей и после **callbacks** `BeanNameAware`, `BeanClassLoaderAware`, `BeanFactoryAware`. Методы инициализации ещё не выполнены, **proxy** ещё нет.
@@ -868,6 +916,8 @@ stop
 
 **Пример из рабочего проекта.** В платёжном сервисе есть класс `PaymentGatewayProperties` с `@ConfigurationProperties("payment.gateway")` и `@Validated`. В фазе before `ConfigurationPropertiesBindingPostProcessor` заполняет поля `url` и `timeout` из `application.yml` и проверяет их (проверку выполняет Bean Validation из `spring-boot-starter-validation`). Если `payment.gateway.url` не задан, приложение не стартует. Ошибку видно сразу при развёртывании, а не на первом платеже.
 
+![Рис. 6.3. Цепочка вызовов на фазе postProcessBeforeInitialization](images/06-3-before-initialization.png)
+
 ### 6.4. Инициализация между before и after
 
 Между двумя фазами BPP контейнер вызывает методы инициализации **bean**: сначала `afterPropertiesSet()` из `InitializingBean`, затем custom init-method.
@@ -887,6 +937,8 @@ stop
 > InitializingBean, который запускает миграцию Flyway через FlywayMigrationStrategy.
 
 **Пример из рабочего проекта.** В `afterPropertiesSet()` у `entityManagerFactory` Hibernate читает классы `@Entity`, строит метамодель и проверяет схему (`ddl-auto: validate`). Если в таблице `orders` нет колонки `status`, приложение падает на этом шаге, ещё до приёма запросов. В `lifecycle-jfr` так проверяется таблица `payments`.
+
+![Рис. 6.4. Порядок вызовов инициализации bean: @PostConstruct, afterPropertiesSet и initMethod](images/06-4-init-between-before-after.png)
 
 ### 6.5. `postProcessAfterInitialization` и auto-proxy
 
@@ -971,6 +1023,8 @@ stop
 
 В `JdbcAccountRepository` этот перевод почти не заметен: `JdbcTemplate` сам переводит `SQLException` в `DataAccessException`. **Proxy** всё равно создаётся, потому что решение принимает аннотация `@Repository`, а не код внутри класса.
 
+![Рис. 6.5. Цепочка postProcessAfterInitialization и оборачивание bean в AOP proxy](images/06-5-after-initialization-autoproxy.png)
+
 ### 6.6. Что получили bean проекта
 
 | Bean | Что сделали BPP before | Инициализация между фазами | Что сделали BPP after | Что лежит в контейнере |
@@ -994,6 +1048,8 @@ stop
 **Перевод:**
 
 > Подготовить классы Configuration к обслуживанию запросов bean во время работы, заменив их подклассами, расширенными через CGLIB.
+
+![Рис. 6.6. Итог прохождения bean проекта через BeanPostProcessor и auto-proxy](images/06-6-project-beans-result.png)
 
 ---
 
@@ -1046,6 +1102,8 @@ F -> B: postProcessAfterInitialization (получает proxy)
 1. `preDestroy` — `InitDestroyAnnotationBeanPostProcessor.postProcessBeforeDestruction` вызывает метод с `@PreDestroy`.
 2. `destroy` — `DisposableBeanAdapter` вызывает `DisposableBean.destroy()`.
 
+![Рис. 7. Полный жизненный цикл accountServiceImpl от создания до закрытия контекста](images/07-account-service-lifecycle.png)
+
 ---
 
 ## 8. Примеры из рабочего проекта по фазам
@@ -1067,6 +1125,8 @@ F -> B: postProcessAfterInitialization (получает proxy)
 | `SmartLifecycle` | Встроенный Tomcat и контейнеры слушателей Kafka (`@KafkaListener`) стартуют по фазам и останавливаются в обратном порядке. При `server.shutdown=graceful` Tomcat дожидается текущих запросов. |
 | Уничтожение | `@PreDestroy` в `AuditBuffer` сбрасывает накопленные записи аудита в базу и закрывает `ExecutorService`. Пул HikariCP закрывается методом `close()`, который Spring находит у `@Bean` автоматически. |
 
+![Рис. 8. Распределение примеров из проекта lifecycle-jfr по фазам жизненного цикла](images/08-real-project-phases.png)
+
 ---
 
 ## 9. Транзакция на запросе
@@ -1081,6 +1141,8 @@ F -> B: postProcessAfterInitialization (получает proxy)
 Без **proxy** из фазы after этого стека не было бы. `TransactionInterceptor` никто не вызывает вручную: его добавил **advisor**, который auto-proxy creator нашёл для `@Transactional`.
 
 В `PaymentServiceImpl.findByAccount` два запроса к `PaymentRepository`. У методов `PaymentRepository` есть свой `TransactionInterceptor`, но новую транзакцию он не открывает: по умолчанию `@Transactional` присоединяется к уже открытой транзакции сервиса. Поэтому оба `select` идут в одной транзакции и через одно соединение.
+
+![Рис. 9. Прохождение HTTP-запроса через транзакционный proxy и события TX в JFR](images/09-request-transaction.png)
 
 ---
 
@@ -1107,6 +1169,8 @@ F -> B: postProcessAfterInitialization (получает proxy)
 
 Если виртуальный поток `user-N` ждёт и не может отцепиться от **carrier**, JVM создаёт событие `jdk.VirtualThreadPinned`. Как его включить в ту же запись — пункт 2.6.
 
+![Рис. 10. Platform-поток старта Spring и виртуальные потоки трёх клиентов user-1, user-2, user-3](images/10-virtual-threads-clients.png)
+
 ---
 
 ## 11. Как запускать
@@ -1122,6 +1186,8 @@ docker exec lifecycle-jfr-postgres pg_isready -U app -d lifecycle_jfr
 ```
 
 База `lifecycle_jfr`, пользователь `app`, пароль `app`, порт хоста **5436**. Таблицы создаёт Flyway при старте приложения, а не init-скрипт Docker.
+
+![Рис. 11.1. Подготовка конфигурации и запуск контейнера PostgreSQL в Docker](images/11-1-run-postgresql.png)
 
 ### 11.2. Приложение
 
@@ -1150,6 +1216,8 @@ curl http://127.0.0.1:8086/accounts/1/payments
 
 Остановка: `Ctrl+C`. При выходе в консоли ещё раз появятся `preDestroy` и `destroy`.
 
+![Рис. 11.2. Запуск Spring Boot, вывод консоли, ручные запросы и остановка приложения](images/11-2-run-application.png)
+
 ### 11.3. Повторно напечатать запись
 
 После старта файл записи лежит в `lifecycle-jfr/build/lifecycle.jfr`. Печать без повторного старта:
@@ -1168,6 +1236,8 @@ jfr print --events org.springframework.core.metrics.jfr.FlightRecorderStartupEve
 ```
 
 Короткое имя `StartupEvent` ничего не напечатает: `jfr print` ищет событие по полному значению `@Name`.
+
+![Рис. 11.3. Повторное чтение сохранённого файла lifecycle.jfr без запуска приложения](images/11-3-reprint-recording.png)
 
 ---
 
@@ -1189,6 +1259,8 @@ jfr print --events org.springframework.core.metrics.jfr.FlightRecorderStartupEve
 
 Для `paymentRepository` первые две строки показывают тип `JpaRepositoryFactoryBean`, а третья — `$Proxy…`. Это объект из `getObject()`.
 
+![Рис. 12.1. Структура консольного вывода Spring Boot: префиксы и логи SQL](images/12-1-console-output.png)
+
 ### 12.2. Файл `.jfr` и фильтр
 
 Печать делит события на четыре группы:
@@ -1207,12 +1279,18 @@ jfr print --events org.springframework.core.metrics.jfr.FlightRecorderStartupEve
 1. `LifecycleRecording.start` включает только перечисленные типы событий и не включает GC, сэмплы CPU и загрузку классов.
 2. `LifecycleTraceProcessor` и `PrintLifecycleRecording` отбрасывают служебные **bean** Spring Boot: health, metrics, properties.
 
+![Рис. 12.2. Двухступенчатая фильтрация записи .jfr и четыре группы событий в консоли](images/12-2-jfr-file-and-filter.png)
+
 ### 12.3. Java Mission Control
 
 Откройте `lifecycle-jfr/build/lifecycle.jfr` в Java Mission Control (JMC). События Spring лежат в категории **Spring Application**, события проекта — в **Lifecycle Demo**. Если событий не видно, в Event Browser включите типы `Bean lifecycle step` и `Service transaction`.
+
+![Рис. 12.3. Просмотр файла lifecycle.jfr в Java Mission Control (Event Browser)](images/12-3-java-mission-control.png)
 
 ---
 
 ## 13. Практические задания по шагам
 
 Задания на каждый из одиннадцати шагов конспекта лежат в каталоге [lessons](lessons/README.md): один шаг — один урок. Там же команды запуска, какие строки искать в консоли и как включить сценарий свойством `lifecycle.practice.*`.
+
+![Рис. 13. Связь 11 шагов конспекта с практическими уроками в lessons/README.md](images/13-practice-lessons.png)
