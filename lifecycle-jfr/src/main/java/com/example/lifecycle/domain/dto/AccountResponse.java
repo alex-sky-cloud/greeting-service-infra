@@ -17,15 +17,9 @@ import java.math.BigDecimal;
  * @param ownerName владелец
  * @param balance   остаток
  */
-public record AccountResponse(long id, String ownerName, BigDecimal balance) {
-
-    /**
-     * Переносит поля модели счёта в ответ.
-     *
-     * @param account счёт из {@code JdbcAccountRepository}
-     * @return ответ для JSON
-     */
-    public static AccountResponse from(Account account) {
-        return new AccountResponse(account.id(), account.ownerName(), account.balance());
-    }
+public record AccountResponse(
+        long id,
+        String ownerName,
+        BigDecimal balance
+) {
 }

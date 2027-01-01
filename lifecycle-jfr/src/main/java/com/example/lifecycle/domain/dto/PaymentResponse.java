@@ -22,19 +22,4 @@ import java.time.OffsetDateTime;
  * @param createdAt время создания
  */
 public record PaymentResponse(long id, BigDecimal amount, String purpose, PaymentStatus status, OffsetDateTime createdAt) {
-
-    /**
-     * Переносит поля сущности в ответ.
-     *
-     * @param payment сущность из {@code PaymentRepository}
-     * @return ответ для JSON
-     */
-    public static PaymentResponse from(Payment payment) {
-        return new PaymentResponse(
-                payment.getId(),
-                payment.getAmount(),
-                payment.getPurpose(),
-                payment.getStatus(),
-                payment.getCreatedAt());
-    }
 }

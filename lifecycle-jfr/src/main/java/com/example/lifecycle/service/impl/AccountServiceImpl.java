@@ -164,7 +164,10 @@ public class AccountServiceImpl
         }
 
         return accounts.findById(id)
-                .map(AccountResponse::from)
+                .map(account -> new AccountResponse(
+                        account.id(),
+                        account.ownerName(),
+                        account.balance()))
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "account " + id + " not found"));
     }
 

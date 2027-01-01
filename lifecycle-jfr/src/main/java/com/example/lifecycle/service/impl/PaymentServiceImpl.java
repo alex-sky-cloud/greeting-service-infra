@@ -53,7 +53,12 @@ public class PaymentServiceImpl implements PaymentService {
         // Имя метода уже задаёт условие и сортировку.
         // Spring Data строит запрос сам, отдельный JPQL здесь не нужен.
         List<PaymentResponse> history = payments.findByAccountIdOrderByCreatedAtDesc(accountId).stream()
-                .map(PaymentResponse::from)
+                .map(payment -> new PaymentResponse(
+                        payment.getId(),
+                        payment.getAmount(),
+                        payment.getPurpose(),
+                        payment.getStatus(),
+                        payment.getCreatedAt()))
                 .toList();
 
         // Сумма нужна только по платежам со статусом COMPLETED.
