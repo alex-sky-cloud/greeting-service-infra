@@ -1,5 +1,18 @@
 package com.example.lifecycle.practice;
 
+import com.example.lifecycle.practice.currency.CurrencyDirectory;
+import com.example.lifecycle.practice.currency.CurrencyRateProvider;
+import com.example.lifecycle.practice.order.OrderOutboxWorker;
+import com.example.lifecycle.practice.order.OrderService;
+import com.example.lifecycle.practice.payment.PaymentRetryConstructorProbe;
+import com.example.lifecycle.practice.payment.PaymentStrategy;
+import com.example.lifecycle.practice.payment.PaymentStrategyRegistry;
+import com.example.lifecycle.practice.payment.PaymentType;
+import com.example.lifecycle.practice.payment.impl.CardPaymentStrategy;
+import com.example.lifecycle.practice.payment.impl.SbpPaymentStrategy;
+import com.example.lifecycle.practice.properties.PaymentGatewayProperties;
+import com.example.lifecycle.practice.properties.PaymentRetryProperties;
+
 import com.example.lifecycle.LifecycleJfrApplication;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -215,7 +228,7 @@ class PracticeScenariosTest {
 
         @Test
         void findByIdFromConstructorHasNoTransaction(CapturedOutput output) {
-            assertThat(output.getAll()).contains("[lifecycle] constructor-load  bean=accountServiceImpl");
+            assertThat(output.getAll()).contains("[lifecycle] constructor-load  bean=accountConstructorLoadProbe");
             assertThat(output.getAll()).contains("txActive=false");
         }
     }

@@ -1,7 +1,9 @@
 package com.example.lifecycle.web;
 
+import com.example.lifecycle.jfr.bean.BeanStepEvent;
+
 import com.example.lifecycle.domain.dto.AccountResponse;
-import com.example.lifecycle.jfr.BeanSteps;
+import com.example.lifecycle.jfr.bean.BeanSteps;
 import com.example.lifecycle.service.AccountService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

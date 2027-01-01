@@ -1,6 +1,6 @@
 package com.example.lifecycle.config;
 
-import com.example.lifecycle.jfr.BeanSteps;
+import com.example.lifecycle.jfr.bean.BeanSteps;
 
 import javax.sql.DataSource;
 
@@ -11,11 +11,12 @@ import javax.sql.DataSource;
  * <ul>
  *     <li>объект создаёт метод {@link DataSourceProbeConfig#dataSourceProbe(DataSource)}.
  *     IoC-контейнер передаёт в параметр этого метода уже готовый {@code DataSource}.
- *     Метод {@code dataSourceProbe()} вызывает {@code new DataSourceProbe(dataSource)};</li>
+ *     {@code DataSourceProbeConfig.dataSourceProbe()} вызывает {@code new DataSourceProbe(dataSource)};</li>
  *     <li>класс не помечен {@code @Component}, потому что иначе сканирование само создало бы bean,
  *     и фабричный метод {@code @Bean} был бы не нужен;</li>
  *     <li>конструктор вызывает {@link BeanSteps#commit(String, Class, String, String)}.
- *     Пользовательский класс {@code BeanSteps} создаёт объект {@code BeanStepEvent} и печатает строку {@code [lifecycle]}.
+ *     Пользовательский класс {@code BeanSteps} создаёт объект {@code BeanStepEvent}
+ *     и печатает сообщение с именем шага и именем bean, например {@code [lifecycle] constructor  bean=dataSourceProbe}.
  *     Java Flight Recorder потом читает этот объект. В детали попадает класс {@code DataSource}, обычно {@code HikariDataSource}.</li>
  * </ul>
  */

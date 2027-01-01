@@ -1,7 +1,9 @@
 package com.example.lifecycle.demo.properties;
 
+import com.example.lifecycle.jfr.bean.BeanStepEvent;
+
 import com.example.lifecycle.demo.ConcurrentAccountRequests;
-import com.example.lifecycle.jfr.BeanSteps;
+import com.example.lifecycle.jfr.bean.BeanSteps;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
@@ -12,8 +14,8 @@ import java.time.Duration;
  * <ul>
  *     <li>число клиентов и повтор запроса к Tomcat читаются из блока {@code lifecycle.demo};</li>
  *     <li>их не хранят статическими полями в пользовательском классе {@link ConcurrentAccountRequests};</li>
- *     <li>значения из {@code Environment} записывает {@code ConfigurationPropertiesBindingPostProcessor}
- *     на шаге 7, в методе {@code postProcessBeforeInitialization()};</li>
+ *     <li>значения из {@code Environment} записывает
+ *     {@code ConfigurationPropertiesBindingPostProcessor.postProcessBeforeInitialization()} на шаге 7;</li>
  *     <li>явный конструктор нужен только журналу жизненного цикла: без него шаг 4 этого объекта в журнал не попадёт.</li>
  * </ul>
  */
@@ -26,6 +28,15 @@ public class DemoProperties {
 
     private int httpMaxAttempts = 10;
 
+    /**
+     * Пауза между повторными HTTP-запросами.
+     *
+     * <ul>
+     *     <li>тип {@code Duration}: это длина промежутка, например {@code 100ms}, а не момент на часах;</li>
+     *     <li>{@code OffsetDateTime} здесь не подходит: yaml задаёт паузу {@code lifecycle.demo.http-retry-pause},
+     *     а не дату и смещение.</li>
+     * </ul>
+     */
     private Duration httpRetryPause = Duration.ofMillis(100);
 
     /**

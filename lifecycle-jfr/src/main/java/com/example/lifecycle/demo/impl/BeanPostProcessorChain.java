@@ -1,5 +1,7 @@
 package com.example.lifecycle.demo.impl;
 
+import com.example.lifecycle.jfr.bean.LifecycleTraceProcessor;
+
 import com.example.lifecycle.demo.StartupReport;
 import com.example.lifecycle.demo.StartupReportKey;
 import com.example.lifecycle.demo.properties.StartupProperties;
@@ -14,10 +16,11 @@ import org.springframework.stereotype.Component;
  * Печатает после старта, какие {@code BeanPostProcessor} вызывает контейнер и в каком порядке.
  *
  * <ul>
- *     <li>порядок списка — это порядок вызова методов {@code postProcessBeforeInitialization()} и
- *     {@code postProcessAfterInitialization()} для каждого bean;</li>
- *     <li>по списку видно, почему {@code @PostConstruct} идёт после пользовательского класса {@code LifecycleTraceProcessor}:
- *     {@code CommonAnnotationBeanPostProcessor} стоит ниже;</li>
+ *     <li>порядок списка — это порядок вызова {@code BeanPostProcessor.postProcessBeforeInitialization()} и
+ *     {@code BeanPostProcessor.postProcessAfterInitialization()} для каждого bean;</li>
+ *     <li>по списку видно, почему метод с {@code @PostConstruct} идёт после {@code LifecycleTraceProcessor}:
+ *     {@code CommonAnnotationBeanPostProcessor} стоит ниже и вызывает {@code @PostConstruct}
+ *     в {@code CommonAnnotationBeanPostProcessor.postProcessBeforeInitialization()};</li>
  *     <li>для proxy печатаются advisors: по ним видно, кто обернул bean и зачем;</li>
  *     <li>этот класс отвечает за ключ {@link StartupReportKey#BEAN_POST_PROCESSOR_CHAIN};</li>
  *     <li>чтобы добавить другой тип отчёта, этот класс не меняйте: новая константа в {@link StartupReportKey},

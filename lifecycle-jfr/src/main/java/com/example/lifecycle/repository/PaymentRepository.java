@@ -17,13 +17,15 @@ import java.util.List;
  *     <li>proxy создаёт {@code JpaRepositoryFactoryBean}, а не {@code BeanPostProcessor}; поэтому класс bean
  *     {@code paymentRepository} в выводе {@code [proxy]} — {@code jdk.proxy...}, а не CGLIB, а target —
  *     {@code SimpleJpaRepository};</li>
-     *     <li>методы {@code postProcessBeforeInitialization()} и {@code postProcessAfterInitialization()} проходит сам
-     *     {@code JpaRepositoryFactoryBean}; готовый proxy из метода {@code getObject()} получает только
-     *     {@code postProcessAfterInitialization()};</li>
- *     <li>в этой фазе {@code PersistenceExceptionTranslationPostProcessor} не оборачивает proxy второй раз, а
- *     добавляет свой advisor в уже готовый proxy;</li>
-     *     <li>{@link CrudRepository} даёт готовые методы {@code findById()}, {@code findAll()}, {@code save()},
-     *     {@code deleteById()} и другие;</li>
+     *     <li>{@code BeanPostProcessor.postProcessBeforeInitialization()} и
+     *     {@code BeanPostProcessor.postProcessAfterInitialization()} проходит сам {@code JpaRepositoryFactoryBean};
+     *     готовый proxy из {@code JpaRepositoryFactoryBean.getObject()} получает только
+     *     {@code BeanPostProcessor.postProcessAfterInitialization()};</li>
+ *     <li>в этой фазе {@code PersistenceExceptionTranslationPostProcessor.postProcessAfterInitialization()}
+ *     не оборачивает proxy второй раз, а добавляет свой advisor в уже готовый proxy;</li>
+     *     <li>{@link CrudRepository} даёт готовые методы {@code CrudRepository.findById()},
+     *     {@code CrudRepository.findAll()}, {@code CrudRepository.save()},
+     *     {@code CrudRepository.deleteById()} и другие;</li>
  *     <li>методы {@code CrudRepository} уже транзакционные: на {@code SimpleJpaRepository} стоит
  *     {@code @Transactional(readOnly = true)}.</li>
  * </ul>

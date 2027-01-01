@@ -3,8 +3,8 @@ package com.example.lifecycle.demo;
 import com.example.lifecycle.demo.impl.BeanPostProcessorChain;
 import com.example.lifecycle.demo.properties.DemoProperties;
 import com.example.lifecycle.demo.properties.StartupProperties;
-import com.example.lifecycle.jfr.PrintLifecycleRecording;
-import com.example.lifecycle.practice.PracticeReport;
+import com.example.lifecycle.jfr.recording.PrintLifecycleRecording;
+import com.example.lifecycle.practice.report.PracticeReport;
 import jdk.jfr.Recording;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
@@ -34,11 +34,12 @@ import java.util.concurrent.ThreadFactory;
  *     <li>прочитайте теорию в конспекте «Жизненный цикл bean в Spring + только Spring», шаги 1–11;</li>
  *     <li>затем выполните практическое задание в этом классе: запустите приложение и читайте консоль;</li>
  *     <li>этот класс печатает отчёты и JFR по всем шагам, затем запросы клиентов на шаге 10;</li>
- *     <li>каждый клиент — виртуальный поток из метода {@code Executors.newThreadPerTaskExecutor()};</li>
+ *     <li>каждый клиент — виртуальный поток из {@code java.util.concurrent.Executors.newThreadPerTaskExecutor()};</li>
  *     <li>имена потоков {@code user-1}, {@code user-2}, {@code user-3} — их видно в JFR как событие {@code jdk.VirtualThreadStart};</li>
  *     <li>клиент вызывает {@code GET /accounts/{id}} (путь {@code JdbcTemplate}) и {@code GET /accounts/{id}/payments}
  *     (путь Spring Data JPA);</li>
- *     <li>после ответов метод {@code Recording.dump()} выгружает запись, пользовательский класс {@code PrintLifecycleRecording} печатает порядок шагов;</li>
+ *     <li>после ответов {@code jdk.jfr.Recording.dump()} выгружает запись,
+ *     пользовательский класс {@link com.example.lifecycle.jfr.recording.PrintLifecycleRecording} печатает порядок шагов;</li>
  *     <li>это единственный {@code ApplicationRunner} после старта;</li>
  *     <li>отчёты класс не перечисляет сам: контейнер передаёт все {@link StartupReport}, порядок ключей приходит из {@link StartupProperties}, то есть из {@code application.yml};</li>
  *     <li>чтобы добавить новый тип отчёта, этот класс не меняйте: константа в {@link StartupReportKey}, строка в yaml и новый класс-{@link StartupReport}.</li>

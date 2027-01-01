@@ -14,7 +14,8 @@ import java.nio.charset.StandardCharsets;
  * <ul>
  *     <li>на Windows JVM по умолчанию пишет в консоль кодовой страницей системы, даже если файлы проекта в UTF-8;</li>
  *     <li>консоль IntelliJ читает UTF-8, и кириллица превращается в {@code �};</li>
-     *     <li>вызов нужен до любой печати, в том числе до метода {@code SpringApplication.run()}.</li>
+     *     <li>вызов нужен до любой печати, в том числе до {@code SpringApplication.run()}
+     *     в {@code org.springframework.boot.SpringApplication}.</li>
  * </ul>
  */
 public final class ConsoleUtf8 {

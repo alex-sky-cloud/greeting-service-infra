@@ -10,7 +10,7 @@
 
 Объект `HikariDataSource` на этом шаге уже есть. **Connection pool** HikariCP при этом ещё не стартует: первый вызов `getConnection()` запустит его позже.
 
-В конспекте ошибка — `this.loadOpenOrders()` из конструктора `OrderService`. Правильный `OrderService` в проекте конструктор только сохраняет зависимости. Ошибочный вызов из конструктора по-прежнему смотрят на `AccountServiceImpl` со свойством `lifecycle.practice.constructor-load=constructor`.
+В конспекте ошибка — `this.loadOpenOrders()` из конструктора `OrderService`. Правильный `OrderService` и рабочий `AccountServiceImpl` в проекте в конструкторе только сохраняют зависимости. Ошибочный вызов смотрят на отдельный `AccountConstructorLoadProbe` со свойством `lifecycle.practice.constructor-load=constructor`.
 
 ## Обычный запуск
 
@@ -33,8 +33,8 @@ cd /mnt/d/Project_infra/greeting-service-infra/lifecycle-jfr
 ./gradlew bootRun --args="--lifecycle.practice.constructor-load=constructor --server.port=8087"
 ```
 
-1. Найдите `[lifecycle] constructor-load  bean=accountServiceImpl`.
-2. Найдите `[tx] methodEnter  method=AccountServiceImpl.findById` сразу после конструктора.
+1. Найдите `[lifecycle] constructor-load  bean=accountConstructorLoadProbe`.
+2. Найдите `[tx] methodEnter  method=AccountConstructorLoadProbe.findById` сразу после конструктора.
 3. Посмотрите `txActive` у этой строки. Поток должен быть `platform`.
 
 Что должно быть видно.

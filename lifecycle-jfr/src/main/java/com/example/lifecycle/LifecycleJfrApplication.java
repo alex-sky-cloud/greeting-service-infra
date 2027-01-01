@@ -1,6 +1,6 @@
 package com.example.lifecycle;
 
-import com.example.lifecycle.jfr.LifecycleRecording;
+import com.example.lifecycle.jfr.recording.LifecycleRecording;
 import jdk.jfr.Recording;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

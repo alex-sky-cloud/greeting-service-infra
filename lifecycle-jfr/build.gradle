@@ -56,7 +56,7 @@ tasks.register('printLifecycleJfr', JavaExec) {
     group = 'jfr'
     description = 'Печатает из build/lifecycle.jfr шаги жизненного цикла бина и транзакции'
     classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.example.lifecycle.jfr.PrintLifecycleRecording'
+    mainClass = 'com.example.lifecycle.jfr.recording.PrintLifecycleRecording'
     args = [lifecycleJfrFile.get().asFile.absolutePath]
 }
 

@@ -1,8 +1,10 @@
 package com.example.lifecycle.demo.properties;
 
+import com.example.lifecycle.jfr.bean.BeanStepEvent;
+
 import com.example.lifecycle.demo.StartupReport;
 import com.example.lifecycle.demo.StartupReportKey;
-import com.example.lifecycle.jfr.BeanSteps;
+import com.example.lifecycle.jfr.bean.BeanSteps;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.ArrayList;
@@ -13,8 +15,8 @@ import java.util.List;
  *
  * <ul>
  *     <li>список {@code reports} — ключи {@link StartupReportKey} в том порядке, в каком блоки должны появиться в консоли;</li>
- *     <li>значения из {@code Environment} записывает {@code ConfigurationPropertiesBindingPostProcessor}
- *     на шаге 7, в методе {@code postProcessBeforeInitialization()};</li>
+ *     <li>значения из {@code Environment} записывает
+ *     {@code ConfigurationPropertiesBindingPostProcessor.postProcessBeforeInitialization()} на шаге 7;</li>
  *     <li>явный конструктор нужен только журналу жизненного цикла: без него шаг 4 этого объекта в журнал не попадёт;</li>
  *     <li>чтобы добавить новый тип отчёта, константу добавьте в {@link StartupReportKey},
  *     ту же константу — в {@code lifecycle.startup.reports}, и создайте класс-{@link StartupReport};</li>

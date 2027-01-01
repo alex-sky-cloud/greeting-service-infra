@@ -85,8 +85,9 @@ lifecycle:
     #   lazy — поле OrderService с @Lazy: заглушка на шаге 3, proxy после шага 9.
     bpp: off
     # constructor-load: off | constructor | ready
-    #   constructor — findById из конструктора AccountServiceImpl, транзакции нет.
-    #   ready — findById из ApplicationReadyEvent, вызов идёт через proxy.
+    #   constructor — отдельный AccountConstructorLoadProbe вызывает findById из своего конструктора, транзакции нет.
+    #   ready — AccountReadyLoad вызывает findById после ApplicationReadyEvent, вызов идёт через proxy.
+    #   AccountServiceImpl этот ключ не читает: его конструктор только сохраняет репозиторий.
     constructor-load: off
     # value: off | field | properties
     #   field — @Value читают в конструкторе, приложение не стартует.

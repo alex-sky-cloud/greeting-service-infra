@@ -1,6 +1,8 @@
 package com.example.lifecycle.config;
 
-import com.example.lifecycle.jfr.BeanSteps;
+import com.example.lifecycle.jfr.bean.BeanStepEvent;
+
+import com.example.lifecycle.jfr.bean.BeanSteps;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -21,7 +23,8 @@ import javax.sql.DataSource;
  *     Без {@link BeanSteps#commit(String, Class, String, String)} имя подкласса не попадёт
  *     в строку {@code [lifecycle]}, в объект {@code BeanStepEvent} и в файл {@code .jfr};</li>
  *     <li>{@code DataSource} создаёт {@code DataSourceAutoConfiguration} по {@code spring.datasource} в {@code application.yml}.
- *     Метод {@code dataSourceProbe()} получает этот {@code DataSource} параметром и создаёт bean {@link DataSourceProbe}.
+ *     Метод {@code DataSourceProbeConfig.dataSourceProbe()} получает этот {@code DataSource} параметром
+ *     и создаёт bean {@link DataSourceProbe}.
  *     Так внешний объект передают в производственном коде.</li>
  * </ul>
  */
@@ -35,13 +38,14 @@ public class DataSourceProbeConfig {
      *
      * <ul>
      *     <li>{@code DataSource} в конструктор не передают;</li>
-     *     <li>метод {@link BeanSteps#commit(String, Class, String, String)} печатает строку {@code [lifecycle]}
-     *     и создаёт объект {@code BeanStepEvent} с именем фактического класса, то есть CGLIB-подкласса.</li>
+     *     <li>метод {@link BeanSteps#commit(String, Class, String, String)} печатает сообщение
+     *     с именем шага и фактическим классом CGLIB-подкласса,
+     *     например {@code [lifecycle] constructor  bean=dataSourceProbeConfig}.</li>
      * </ul>
      */
     public DataSourceProbeConfig() {
         // Пользовательский класс BeanSteps методом commit() создаёт объект BeanStepEvent
-        // и печатает строку [lifecycle].
+        // и печатает сообщение с именем шага и фактическим классом CGLIB-подкласса.
         // Без этого вызова имя CGLIB-подкласса не попадёт в консоль и в файл .jfr.
         // Урок шага 2 это имя сверяет.
         BeanSteps.commit(

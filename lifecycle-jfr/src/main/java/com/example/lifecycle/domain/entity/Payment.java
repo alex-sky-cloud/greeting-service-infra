@@ -44,19 +44,73 @@ public class Payment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /**
+     * Номер счёта, с которого прошёл платёж.
+     *
+     * <ul>
+     *     <li>{@code name = "account_id"} — колонка в таблице называется {@code account_id},
+     *     поле Java называется {@code accountId};</li>
+     *     <li>{@code nullable = false} — колонка {@code NOT NULL},
+     *     строку без номера счёта Hibernate не сохранит.</li>
+     * </ul>
+     */
     @Column(name = "account_id", nullable = false)
     private long accountId;
 
+    /**
+     * Сумма платежа.
+     *
+     * <ul>
+     *     <li>{@code nullable = false} — колонка {@code NOT NULL};</li>
+     *     <li>{@code precision = 12} — в числе не больше 12 цифр всего, считая цифры после запятой;</li>
+     *     <li>{@code scale = 2} — две цифры после запятой, как у денег.</li>
+     * </ul>
+     */
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal amount;
 
+    /**
+     * Назначение платежа.
+     *
+     * <ul>
+     *     <li>{@code nullable = false} — колонка {@code NOT NULL};</li>
+     *     <li>{@code length = 120} — {@code VARCHAR(120)}, более длинную строку Hibernate не запишет.</li>
+     * </ul>
+     */
     @Column(nullable = false, length = 120)
     private String purpose;
 
+    /**
+     * Состояние платежа. {@code @Enumerated(EnumType.STRING)} пишет в колонку имя константы, например {@code COMPLETED}.
+     *
+     * <ul>
+     *     <li>{@code nullable = false} — колонка {@code NOT NULL};</li>
+     *     <li>{@code length = 20} — {@code VARCHAR(20)}, хватает для имён констант {@link PaymentStatus}.</li>
+     * </ul>
+     */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private PaymentStatus status;
 
+    /**
+     * Время создания платежа. Тип {@code OffsetDateTime} выбран под колонку PostgreSQL {@code timestamp with time zone}.
+     *
+     * <ul>
+     *     <li>колонка {@code created_at} в миграции {@code V3} имеет тип {@code timestamp with time zone}.
+     *     Hibernate 6 сопоставляет такую колонку с {@code OffsetDateTime} или {@code Instant};</li>
+     *     <li>{@code OffsetDateTime} хранит дату, время и смещение, например {@code 2026-12-01T10:15:00+03:00}
+     *     из миграции {@code V4}. Это смещение уходит в JSON;</li>
+     *     <li>{@code LocalDateTime} не подходит: у него нет смещения,
+     *     Hibernate сопоставляет его с {@code timestamp without time zone};</li>
+     *     <li>{@code Instant} тоже ляжет на {@code timestamptz}, но это только момент в UTC.
+     *     В объекте не будет {@code +03:00}. Это смещение задаёт миграция Flyway {@code V4__seed_payments.sql}:
+     *     seed — стартовые строки, которые Flyway вставляет в пустую таблицу {@code payments} после создания схемы.
+     *     В {@code INSERT} стоит {@code timestamptz '2026-12-01 10:15:00+03'};</li>
+     *     <li>{@code name = "created_at"} — колонка в таблице называется {@code created_at},
+     *     поле Java называется {@code createdAt};</li>
+     *     <li>{@code nullable = false} — колонка {@code NOT NULL}.</li>
+     * </ul>
+     */
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
@@ -119,7 +173,7 @@ public class Payment {
     /**
      * Возвращает время создания платежа.
      *
-     * @return время с часовым поясом
+     * @return {@code OffsetDateTime} со смещением, как в колонке {@code timestamp with time zone}
      */
     public OffsetDateTime getCreatedAt() {
         return createdAt;

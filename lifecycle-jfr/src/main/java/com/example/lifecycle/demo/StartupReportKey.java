@@ -13,7 +13,8 @@ package com.example.lifecycle.demo;
  * <ol>
  *     <li>добавьте константу в этот enum;</li>
  *     <li>добавьте ту же константу в {@code lifecycle.startup.reports} в {@code application.yml};</li>
- *     <li>создайте новый класс, который реализует {@link StartupReport} и из метода {@code getKey()} возвращает эту константу.</li>
+ *     <li>создайте новый класс, который реализует {@link StartupReport} и из {@code StartupReport.getKey()}
+ *     возвращает эту константу.</li>
  * </ol>
  */
 public enum StartupReportKey {

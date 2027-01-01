@@ -22,7 +22,7 @@ import org.springframework.context.annotation.Configuration;
  *     Это происходит в фазе 3 «Инициализация и proxy»: Java-объект bean уже создан, методы инициализации ещё не вызваны, proxy ещё нет.
  *     Конкретно это шаг 7 «{@code BeanPostProcessor.postProcessBeforeInitialization}» —
  *     обработка созданного bean до методов инициализации.
- *     IoC-контейнер вызывает у обработчика метод {@code postProcessBeforeInitialization()}
+ *     IoC-контейнер вызывает {@code ConfigurationPropertiesBindingPostProcessor.postProcessBeforeInitialization()}
  *     и передаёт уже созданный bean свойств. Обработчик копирует значения из yaml в поля;</li>
  *     <li>{@code @EnableConfigurationProperties} вешают именно на {@code @Configuration},
  *     потому что IoC-контейнер разбирает такие аннотации только у конфигурационных классов,

@@ -133,7 +133,7 @@ STARTUP  spring.beans.instantiate
 
 Три строки шага 1 стоят выше строк `spring.beans.instantiate` и выше строк `[lifecycle] constructor`.
 
-Как наш класс собирает строку в консоли (Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/PrintLifecycleRecording.java`.):
+Как наш класс собирает строку в консоли (Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/recording/PrintLifecycleRecording.java`.):
 
   - Берёт поле `name` события Spring и пишет его после маркера `STARTUP`.
 
@@ -196,7 +196,7 @@ recording.enable("org.springframework.core.metrics.jfr.FlightRecorderStartupEven
         .withStackTrace();
 ```
 
-Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/LifecycleRecording.java`.
+Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/recording/LifecycleRecording.java`.
 
 Подробнее этот порядок разобран в [пункте 2.1](../bean-lifecycle-jfr.md#21-шаги-applicationstartup) документа `bean-lifecycle-jfr.md`.
 

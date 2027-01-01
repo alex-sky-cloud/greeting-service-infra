@@ -13,7 +13,7 @@ package com.example.lifecycle.demo;
  * <ol>
  *     <li>добавьте константу в {@link StartupReportKey};</li>
  *     <li>добавьте ту же константу в {@code lifecycle.startup.reports} в {@code application.yml};</li>
- *     <li>создайте новый класс с этим интерфейсом и верните новую константу из метода {@code getKey()}.</li>
+ *     <li>создайте новый класс с этим интерфейсом и верните новую константу из {@code StartupReport.getKey()}.</li>
  * </ol>
  */
 public interface StartupReport {

@@ -186,7 +186,7 @@ recording.enable("org.springframework.core.metrics.jfr.FlightRecorderStartupEven
         .withStackTrace();
 ```
 
-Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/LifecycleRecording.java`.
+Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/recording/LifecycleRecording.java`.
 
 После старта <span style="color:#2E7D32;font-weight:700">bean</span> `ConcurrentAccountRequests` выгружает `build/lifecycle.jfr` и печатает блок `=== JFR: жизненный цикл бина ===`.
 
@@ -205,7 +205,7 @@ PrintLifecycleRecording.print(recordingFile);
 System.out.println("STARTUP  " + name + (tags.isEmpty() ? "" : "  " + tags));
 ```
 
-Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/PrintLifecycleRecording.java`.
+Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/recording/PrintLifecycleRecording.java`.
 
 Шаг `spring.beans.instantiate` отмечает создание <span style="color:#2E7D32;font-weight:700">bean</span> и его зависимостей.
 
@@ -322,7 +322,7 @@ if (name.startsWith("demo.")) {
 }
 ```
 
-Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/PrintLifecycleRecording.java`.
+Полный класс: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/recording/PrintLifecycleRecording.java`.
 
 В консоли это строка:
 
@@ -402,7 +402,7 @@ BEAN  postConstruct  accountServiceImpl  AccountServiceImpl
 
 Тот же приём у события `TransactionStep`: метод `enable()` включает запись объектов класса `TransactionStepEvent`, метод `withStackTrace()` кладёт стек вызова метода с `@Transactional`.
 
-Полный класс записи: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/LifecycleRecording.java`.
+Полный класс записи: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/recording/LifecycleRecording.java`.
 
 Полный класс <span style="color:#1A56C4;font-weight:700">callback</span> сервиса: `lifecycle-jfr/src/main/java/com/example/lifecycle/service/impl/AccountServiceImpl.java`.
 
@@ -440,7 +440,7 @@ recording.enable("jdk.VirtualThreadPinned")
 jfr print --events jdk.VirtualThreadPinned lifecycle-jfr/build/lifecycle.jfr
 ```
 
-Полный класс записи: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/LifecycleRecording.java`.
+Полный класс записи: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/recording/LifecycleRecording.java`.
 
 ![Рисунок 2.6. Поведение виртуального потока при обычном ожидании и при pinning на carrier-потоке](images/02-6-virtual-thread-pinning.png)
 
@@ -478,7 +478,7 @@ recording.enable("com.example.lifecycle.jfr.TransactionStep")
 
 Полный класс события: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/BeanStepEvent.java`.
 
-Полный класс записи: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/LifecycleRecording.java`.
+Полный класс записи: `lifecycle-jfr/src/main/java/com/example/lifecycle/jfr/recording/LifecycleRecording.java`.
 
 Как положить в тот же файл чтение и запись <span style="color:#1A56C4;font-weight:700">TCP</span>-сокета (<span style="color:#1A56C4;font-weight:700">TCP</span> — Transmission Control Protocol) — пункты 2.8 и 2.9.
 
@@ -915,7 +915,7 @@ stop
 [bpp] 6. org.springframework.boot.jdbc.autoconfigure.HikariJdbcConnectionDetailsBeanPostProcessor
 [bpp] 7. org.springframework.aop.aspectj.annotation.AnnotationAwareAspectJAutoProxyCreator
 [bpp] 8. org.springframework.dao.annotation.PersistenceExceptionTranslationPostProcessor
-[bpp] 9. com.example.lifecycle.jfr.LifecycleTraceProcessor
+[bpp] 9. com.example.lifecycle.jfr.bean.LifecycleTraceProcessor
 [bpp] 10. org.springframework.boot.micrometer.metrics.autoconfigure.MeterRegistryPostProcessor
 [bpp] 11. org.springframework.boot.data.autoconfigure.metrics.MetricsRepositoryMethodInvocationListenerBeanPostProcessor
 [bpp] 12. org.springframework.data.web.config.ProjectingArgumentResolverRegistrar$ProjectingArgumentResolverBeanPostProcessor

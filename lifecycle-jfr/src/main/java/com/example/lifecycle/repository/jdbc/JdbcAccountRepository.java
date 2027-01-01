@@ -1,7 +1,9 @@
 package com.example.lifecycle.repository.jdbc;
 
+import com.example.lifecycle.jfr.bean.BeanStepEvent;
+
 import com.example.lifecycle.domain.model.Account;
-import com.example.lifecycle.jfr.BeanSteps;
+import com.example.lifecycle.jfr.bean.BeanSteps;
 import com.example.lifecycle.repository.AccountRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -17,9 +19,10 @@ import java.util.Optional;
  *     <li>SQL и сборку {@link Account} из {@code ResultSet} пишет разработчик;</li>
  *     <li>{@code JdbcTemplate} берёт соединение из Hikari {@code DataSource}, а внутри транзакции сервиса — соединение
  *     этой транзакции;</li>
-     *     <li>{@code @Repository} включает {@code PersistenceExceptionTranslationPostProcessor}: в методе
-     *     {@code postProcessAfterInitialization()} он оборачивает этот класс в proxy;</li>
- *     <li>сам репозиторий транзакцию не открывает: её открывает proxy сервиса.</li>
+     *     <li>{@code @Repository} включает {@code PersistenceExceptionTranslationPostProcessor}:
+     *     {@code PersistenceExceptionTranslationPostProcessor.postProcessAfterInitialization()}
+     *     оборачивает этот класс в proxy;</li>
+ *     <li>сам репозиторий транзакцию не открывает: её открывает proxy {@code AccountServiceImpl.findById()}.</li>
  * </ul>
  */
 @Repository
