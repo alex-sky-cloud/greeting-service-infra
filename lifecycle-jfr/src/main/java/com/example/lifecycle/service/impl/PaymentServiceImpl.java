@@ -90,7 +90,8 @@ public class PaymentServiceImpl implements PaymentService {
 
         // Сумма нужна только по платежам со статусом COMPLETED.
         // @Query задаёт этот отбор явно.
-        BigDecimal completedTotal = payments.sumAmountByAccountIdAndStatus(accountId, PaymentStatus.COMPLETED);
+        BigDecimal completedTotal =
+                payments.sumAmountByAccountIdAndStatus(accountId, PaymentStatus.COMPLETED);
 
         return new AccountPaymentsResponse(accountId, completedTotal, history);
     }
