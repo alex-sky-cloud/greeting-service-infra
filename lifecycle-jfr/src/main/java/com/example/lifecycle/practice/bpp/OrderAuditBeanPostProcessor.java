@@ -38,9 +38,13 @@ public class OrderAuditBeanPostProcessor
      */
     public OrderAuditBeanPostProcessor(ObjectProvider<OrderService> orderServiceProvider) {
         this.orderServiceProvider = orderServiceProvider;
-        BeanSteps.commit("orderAuditBeanPostProcessor", getClass(), "constructor",
+        BeanSteps.commit(
+                "orderAuditBeanPostProcessor",
+                getClass(),
+                "constructor",
                 "ObjectProvider, OrderService ещё нет, provider="
-                        + orderServiceProvider.getClass().getName());
+                        + orderServiceProvider.getClass().getName()
+        );
     }
 
     @Override
@@ -58,8 +62,11 @@ public class OrderAuditBeanPostProcessor
     public void afterSingletonsInstantiated() {
         OrderService orderService = orderServiceProvider.getObject();
         orderService.recordComponentStart("orderAuditBeanPostProcessor");
-        BeanSteps.commit("orderAuditBeanPostProcessor", getClass(), "afterSingletonsInstantiated",
+        BeanSteps.commit(
+                "orderAuditBeanPostProcessor",
+                getClass(), "afterSingletonsInstantiated",
                 "started=" + startedBeanNames.size()
-                        + " service=" + orderService.getClass().getSimpleName());
+                        + " service=" + orderService.getClass().getSimpleName()
+        );
     }
 }

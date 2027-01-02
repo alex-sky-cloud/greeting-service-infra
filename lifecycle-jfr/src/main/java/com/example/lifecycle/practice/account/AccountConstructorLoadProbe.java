@@ -26,7 +26,10 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
  * </ul>
  */
 @Component
-@ConditionalOnProperty(name = "lifecycle.practice.constructor-load", havingValue = "constructor")
+@ConditionalOnProperty(
+        name = "lifecycle.practice.constructor-load",
+        havingValue = "constructor"
+)
 public class AccountConstructorLoadProbe {
 
     private final AccountRepository accounts;
@@ -39,12 +42,20 @@ public class AccountConstructorLoadProbe {
     public AccountConstructorLoadProbe(AccountRepository accounts) {
         this.accounts = accounts;
 
-        BeanSteps.commit("accountConstructorLoadProbe", getClass(), "constructor",
-                "AccountRepository type=" + accounts.getClass().getSimpleName());
+        BeanSteps.commit(
+                "accountConstructorLoadProbe",
+                getClass(),
+                "constructor",
+                "AccountRepository type=" + accounts.getClass().getSimpleName()
+        );
 
         AccountResponse account = this.findById(1);
-        BeanSteps.commit("accountConstructorLoadProbe", getClass(), "constructor-load",
-                "accountId=" + account.id());
+        BeanSteps.commit(
+                "accountConstructorLoadProbe",
+                getClass(),
+                "constructor-load",
+                "accountId=" + account.id()
+        );
     }
 
     /**
@@ -66,14 +77,19 @@ public class AccountConstructorLoadProbe {
     @Transactional(readOnly = true)
     public AccountResponse findById(long id) {
         boolean txActive = TransactionSynchronizationManager.isActualTransactionActive();
-        TransactionSteps.commit("methodEnter", "AccountConstructorLoadProbe.findById",
+
+        TransactionSteps.commit(
+                "methodEnter",
+                "AccountConstructorLoadProbe.findById",
                 "id=" + id + " txActive=" + txActive);
 
         return accounts.findById(id)
                 .map(account -> new AccountResponse(
-                        account.id(),
-                        account.ownerName(),
-                        account.balance()))
+                                account.id(),
+                                account.ownerName(),
+                                account.balance()
+                        )
+                )
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "account " + id + " not found"));
     }
 }

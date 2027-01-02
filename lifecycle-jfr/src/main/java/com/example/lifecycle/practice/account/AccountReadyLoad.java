@@ -39,8 +39,13 @@ public class AccountReadyLoad {
     @EventListener(ApplicationReadyEvent.class)
     public void loadOpenAccounts(ApplicationReadyEvent event) {
         AccountResponse account = accountService.findById(1);
-        BeanSteps.commit("accountReadyLoad", getClass(), "applicationReady",
+
+        BeanSteps.commit(
+                "accountReadyLoad",
+                getClass(),
+                "applicationReady",
                 "accountId=" + account.id()
-                        + " event=" + event.getClass().getSimpleName());
+                        + " event=" + event.getClass().getSimpleName()
+        );
     }
 }

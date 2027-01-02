@@ -43,9 +43,12 @@ public class ProviderAccountAuditBeanPostProcessor
      */
     public ProviderAccountAuditBeanPostProcessor(ObjectProvider<AccountService> accountServiceProvider) {
         this.accountServiceProvider = accountServiceProvider;
-        BeanSteps.commit("providerAccountAuditBeanPostProcessor", getClass(), "constructor",
+        BeanSteps.commit(
+                "providerAccountAuditBeanPostProcessor",
+                getClass(), "constructor",
                 "ObjectProvider, AccountService ещё нет, provider="
-                        + accountServiceProvider.getClass().getName());
+                        + accountServiceProvider.getClass().getName()
+        );
     }
 
     /**

@@ -39,8 +39,12 @@ public class LazyOrderAuditBeanPostProcessor
      * Пустой конструктор: {@link OrderService} на шаге 3 не запрашивается.
      */
     public LazyOrderAuditBeanPostProcessor() {
-        BeanSteps.commit("lazyOrderAuditBeanPostProcessor", getClass(), "constructor",
-                "@Lazy, OrderService ещё нет");
+        BeanSteps.commit(
+                "lazyOrderAuditBeanPostProcessor",
+                getClass(),
+                "constructor",
+                "@Lazy, OrderService ещё нет"
+        );
     }
 
     @Override
@@ -57,8 +61,12 @@ public class LazyOrderAuditBeanPostProcessor
     @Override
     public void afterSingletonsInstantiated() {
         orderService.recordComponentStart("lazyOrderAuditBeanPostProcessor");
-        BeanSteps.commit("lazyOrderAuditBeanPostProcessor", getClass(), "afterSingletonsInstantiated",
+        BeanSteps.commit(
+                "lazyOrderAuditBeanPostProcessor",
+                getClass(),
+                "afterSingletonsInstantiated",
                 "started=" + startedBeanNames.size()
-                        + " service=" + orderService.getClass().getSimpleName());
+                        + " service=" + orderService.getClass().getSimpleName()
+        );
     }
 }

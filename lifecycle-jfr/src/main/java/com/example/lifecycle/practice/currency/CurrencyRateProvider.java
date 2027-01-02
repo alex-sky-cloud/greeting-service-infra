@@ -59,11 +59,16 @@ public class CurrencyRateProvider implements InitializingBean {
      */
     @PostConstruct
     public void validateSettings() {
+
         if (refreshInterval.isZero() || refreshInterval.isNegative()) {
             throw new IllegalStateException("Интервал обновления должен быть больше нуля");
         }
-        BeanSteps.commit("currencyRateProvider", getClass(), "postConstruct",
-                "validateSettings");
+        BeanSteps.commit(
+                "currencyRateProvider",
+                getClass(),
+                "postConstruct",
+                "validateSettings"
+        );
     }
 
     /**

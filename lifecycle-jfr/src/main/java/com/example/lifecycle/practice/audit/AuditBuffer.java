@@ -28,8 +28,12 @@ public class AuditBuffer implements DisposableBean {
      */
     public AuditBuffer(@Qualifier("auditExecutor") ExecutorService auditExecutor) {
         this.auditExecutor = auditExecutor;
-        BeanSteps.commit("auditBuffer", getClass(), "constructor",
-                "executor=" + auditExecutor.getClass().getSimpleName());
+        BeanSteps.commit(
+                "auditBuffer",
+                getClass(),
+                "constructor",
+                "executor=" + auditExecutor.getClass().getSimpleName()
+        );
     }
 
     /**
@@ -37,8 +41,18 @@ public class AuditBuffer implements DisposableBean {
      */
     @PreDestroy
     public void flushBeforeShutdown() {
-        auditExecutor.submit(() -> BeanSteps.commit("auditBuffer", getClass(), "flush", ""));
-        BeanSteps.commit("auditBuffer", getClass(), "preDestroy", "flushBeforeShutdown");
+        auditExecutor.submit(() -> BeanSteps.commit(
+                "auditBuffer",
+                getClass(),
+                "flush",
+                "")
+        );
+        BeanSteps.commit(
+                "auditBuffer",
+                getClass(),
+                "preDestroy",
+                "flushBeforeShutdown"
+        );
     }
 
     /**
@@ -46,6 +60,10 @@ public class AuditBuffer implements DisposableBean {
      */
     @Override
     public void destroy() {
-        BeanSteps.commit("auditBuffer", getClass(), "destroy", "");
+        BeanSteps.commit(
+                "auditBuffer",
+                getClass(),
+                "destroy",
+                "");
     }
 }
